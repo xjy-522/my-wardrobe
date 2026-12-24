@@ -1,0 +1,23 @@
+{
+  "note": "在 CloudBase 控制台对应资源的「权限设置 → 自定义安全规则」分别粘贴；Web 端身份变量为 auth.uid，未登录一律拒绝",
+  "database": {
+    "users": { "read": "auth != null && doc._id == auth.uid", "create": false, "update": false, "delete": false },
+    "points_ledger": { "read": "auth != null && doc.uid == auth.uid", "create": false, "update": false, "delete": false },
+    "checkin_records": { "read": "auth != null && doc.uid == auth.uid", "create": false, "update": false, "delete": false },
+    "invite_records": { "read": "auth != null && doc.uid == auth.uid", "create": false, "update": false, "delete": false },
+    "daily_looks": { "read": "auth != null && doc.uid == auth.uid", "create": false, "update": false, "delete": false },
+    "wardrobe_items": { "read": "auth != null && doc.uid == auth.uid", "create": "auth != null && doc.uid == auth.uid", "update": "auth != null && doc.uid == auth.uid", "delete": "auth != null && doc.uid == auth.uid" },
+    "user_profiles": { "read": "auth != null && doc.uid == auth.uid", "create": false, "update": false, "delete": false },
+    "style_cases": { "read": "auth != null && doc.uid == auth.uid", "create": false, "update": false, "delete": false },
+    "custom_occasions": { "read": "auth != null && doc.uid == auth.uid", "create": false, "update": false, "delete": false },
+    "files": { "read": "auth != null && doc.uid == auth.uid", "create": false, "update": false, "delete": false },
+    "usage_logs": { "read": "auth != null && doc.uid == auth.uid", "create": false, "update": false, "delete": false },
+    "vton_jobs": { "read": "auth != null && doc.uid == auth.uid", "create": false, "update": false, "delete": false }
+  },
+  "storage": {
+    "*": { "read": "auth != null", "write": "auth != null" }
+  },
+  "functions": {
+    "*": { "invoke": "auth != null" }
+  }
+}

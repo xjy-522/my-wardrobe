@@ -1,0 +1,17 @@
+{
+  "description": "my-wardrobe CloudBase 文档库集合设计；所有集合均含 uid 字段，客户端只允许读写自身，敏感写入统一走云函数",
+  "collections": [
+    { "name": "users", "key": "_id(=uid)", "indexes": ["uid", "inviteCode"], "writeVia": "cloudfunction only" },
+    { "name": "files", "key": "_id", "indexes": ["uid", "fileID"], "writeVia": "cloudfunction" },
+    { "name": "user_profiles", "key": "_id", "indexes": ["uid"], "writeVia": "cloudfunction" },
+    { "name": "wardrobe_items", "key": "_id", "indexes": ["uid", "uid+category", "uid+createdAt"], "writeVia": "cloudfunction" },
+    { "name": "style_cases", "key": "_id", "indexes": ["uid"], "writeVia": "cloudfunction" },
+    { "name": "custom_occasions", "key": "_id", "indexes": ["uid+name(唯一)"], "writeVia": "cloudfunction" },
+    { "name": "daily_looks", "key": "_id(=uid_YYYY-MM-DD)", "indexes": ["uid", "uid+date"], "writeVia": "cloudfunction" },
+    { "name": "points_ledger", "key": "_id", "indexes": ["uid+createdAt"], "writeVia": "cloudfunction only" },
+    { "name": "invite_records", "key": "_id", "indexes": ["uid+createdAt", "inviteeUid(唯一)"], "writeVia": "cloudfunction only" },
+    { "name": "checkin_records", "key": "_id(=uid_YYYY-MM-DD)", "indexes": ["uid", "date"], "writeVia": "cloudfunction only" },
+    { "name": "usage_logs", "key": "_id", "indexes": ["uid+createdAt", "action"], "writeVia": "cloudfunction only" },
+    { "name": "vton_jobs", "key": "_id", "indexes": ["uid+createdAt", "jobId"], "writeVia": "cloudfunction only" }
+  ]
+}

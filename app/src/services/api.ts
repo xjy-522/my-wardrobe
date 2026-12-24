@@ -1,0 +1,41 @@
+import { cloudApp } from './cloudbase'
+
+export class ApiError extends Error {
+  code: string
+  constructor(code: string, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+const MESSAGE: Record<string, string> = {
+  UNAUTHORIZED: '登录状态已过期，请重新登录',
+  FORBIDDEN: '没有权限执行此操作',
+  QUOTA_EXHAUSTED: '今日合成次数已用完，可用积分兑换更多次数',
+  POINTS_NOT_ENOUGH: '积分不足，可邀请好友获得积分',
+  DUPLICATE_CHECKIN: '今日已签到，明天再来吧',
+  INVALID_INVITE: '邀请码无效或已过期',
+  VTON_UNAVAILABLE: 'AI 合成服务暂时繁忙，已为你展示平铺拼图',
+  INVALID_PARAM: '填写的信息有误，请检查后重试',
+}
+
+/** 所有业务写入与敏感读取统一走云函数，前端不直接写积分/流水/用户集合 */
+export async function callFn<T = any>(name: string, data: Record<string, unknown> = {}): Promise<T> {
+  let res: any
+  try {
+    res = await cloudApp.callFunction({ name, data })
+  } catch (err: any) {
+    const code = String(err?.code || err?.message || 'NETWORK')
+    throw new ApiError(code, '网络或服务暂时不可用，请稍后重试')
+  }
+  const result = res?.result
+  if (!result || result.ok !== true) {
+    const code = String(result?.code || 'UNKNOWN')
+    throw new ApiError(code, MESSAGE[code] || result?.message || '操作失败，请重试')
+  }
+  return result.data as T
+}
+
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : '操作失败，请重试'
+}
