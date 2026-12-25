@@ -29,8 +29,8 @@ exports.main = wrap(async () => {
   const third = await vton.deleteByUser(uid)
 
   // 5. 最后删除用户主档，积分余额与流水随之清零
-  await db.collection(C.USERS).where({ uid }).remove()
   await db.collection(C.USERS).doc(uid).remove().catch(() => {})
+  await db.collection(C.USERS).where({ uid }).remove().catch(() => {})
 
   return { deleted: true, filesRemoved: fileIDs.length, thirdPartyDeleted: third.deleted }
 })

@@ -16,14 +16,12 @@ const C = {
 }
 
 async function getUser(uid) {
-  const r = await db.collection(C.USERS).where({ uid }).limit(1).get()
-  return (r && r.data && r.data[0]) || null
+  // pgdoc 下 _id 主键查询可靠；纯数字字符串 uid 在 where 条件中可能匹配不到
+  return getDocOrNull(C.USERS, uid)
 }
 
-/** 用 uid 字段更新用户档案，避开 pgdoc 下 _id 字符串/数字类型差异 */
+/** 按主键更新用户档案（仍使用 uid 字符串 _id，与建档一致） */
 async function updateUser(uid, data) {
-  const r = await db.collection(C.USERS).where({ uid }).update({ data })
-  if ((r && r.updated) || 0) return r
   return db.collection(C.USERS).doc(String(uid)).update({ data })
 }
 
@@ -89,17 +87,7 @@ async function addPoints(uid, delta, title, status = '已到账') {
   if (!u) throw new Error('USER_NOT_FOUND')
   const cur = Number(u.points || 0)
   const next = cur + Number(delta)
-  let r = await db.collection(C.USERS).where({ uid, points: cur }).update({
-    data: { points: next, updatedAt: now },
-  })
-  if (!(r && r.updated)) {
-    const fresh = await getUser(uid)
-    const freshCur = Number(fresh && fresh.points || 0)
-    r = await db.collection(C.USERS).where({ uid, points: freshCur }).update({
-      data: { points: freshCur + Number(delta), updatedAt: now },
-    })
-    if (!(r && r.updated)) throw new Error('POINTS_UPDATE_CONFLICT')
-  }
+  await updateUser(uid, { points: next, updatedAt: now })
   await db.collection(C.LEDGER).add({
     data: { uid, title, delta, status, createdAt: now },
   })
