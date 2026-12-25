@@ -1,0 +1,29 @@
+name: Sync from Gitee
+
+# 以 Gitee 为唯一代码源，定时/手动把 Gitee main 同步到 GitHub main。
+# 本机到 GitHub 443 受限时，由 GitHub 云端完成拉取与推送。
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/30 * * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 从 Gitee 拉取并同步 main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add gitee https://gitee.com/xiejingyi88/my-wardrobe.git || true
+          git fetch gitee main
+          git checkout -B main
+          git reset --hard gitee/main
+          git push origin main --force
