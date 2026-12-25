@@ -20,14 +20,17 @@ class BizError extends Error {
   }
 }
 
+// V2 云函数环境变量不一定注入 TCB_ENV，兜底使用当前环境 ID
+const FALLBACK_ENV = 'busy-jellyfish-d0g6adetbdb94f34b'
+
 /**
  * 向 CloudBase 网关校验 accessToken 并取回可信 user_id。
  * 即使 token 由前端透传，也只有经过平台验签后才采信；前端明文 uid 永不采信。
+ * 返回 { uid, detail }，detail 仅用于定位身份链路问题，不放进生产成功响应。
  */
 async function verifyTokenUid(token) {
-  if (!token) return ''
-  const env = process.env.TCB_ENV || ''
-  if (!env) return ''
+  if (!token) return { uid: '', detail: 'no-token' }
+  const env = process.env.TCB_ENV || FALLBACK_ENV
   try {
     const r = await fetch(`https://${env}.api.tcloudbasegateway.com/auth/v1/me`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -35,13 +38,14 @@ async function verifyTokenUid(token) {
     })
     if (!r.ok) {
       console.error('[identity] token 校验未通过', r.status)
-      return ''
+      return { uid: '', detail: `me-http-${r.status}` }
     }
     const j = await r.json()
-    return String(j.user_id || j.sub || j.id || '')
+    const uid = String(j.user_id || j.sub || j.id || '')
+    return { uid, detail: uid ? 'me-ok' : 'me-no-uid' }
   } catch (e) {
     console.error('[identity] token 校验异常', e && e.message)
-    return ''
+    return { uid: '', detail: `me-error-${(e && e.message) || 'unknown'}` }
   }
 }
 
@@ -57,19 +61,27 @@ async function requireUid() {
   let info = null
   try { info = app.auth().getUserInfo() } catch (e) { info = null }
   let uid = (info && (info.uid || info.customUserId)) || ext.userId || ext.uid || ''
+  let meDetail = 'skipped'
   if (!uid) {
     const token = ext.accessToken || event._accessToken || ''
-    uid = await verifyTokenUid(token)
+    const verified = await verifyTokenUid(token)
+    uid = verified.uid
+    meDetail = verified.detail
   }
   if (!uid) {
-    console.error('[identity] 未取到用户身份', JSON.stringify({
-      getUserInfo: info || null,
-      extendedKeys: Object.keys(ext),
+    const diag = {
+      env: process.env.TCB_ENV || FALLBACK_ENV,
+      hasEnvTCB: Boolean(process.env.TCB_ENV),
+      hasApiKey: Boolean(process.env.CLOUDBASE_APIKEY),
+      getUserInfo: Boolean(info),
+      extKeys: Object.keys(ext),
+      ctxKeys: Object.keys(ctx.context || {}),
       hasEventToken: Boolean(event._accessToken),
-      authMethod: ext.authMethod || '',
-      userType: ext.userType || '',
-    }))
-    throw new BizError('UNAUTHORIZED', '请先登录后再使用')
+      eventTokenLen: String(event._accessToken || '').length,
+      me: meDetail,
+    }
+    console.error('[identity] 未取到用户身份', JSON.stringify(diag))
+    throw new BizError('AUTH_DIAG', `身份校验未通过（${diag.me}，tokenLen=${diag.eventTokenLen}，env=${diag.env}，ext=[${diag.extKeys.join(',')}]）`)
   }
   return String(uid)
 }

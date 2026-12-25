@@ -23,17 +23,21 @@ const MESSAGE: Record<string, string> = {
 export async function callFn<T = any>(name: string, data: Record<string, unknown> = {}): Promise<T> {
   // V2 云函数运行时不保证向应用层注入调用者身份，随请求附带平台签发的 accessToken，
   // 由云函数向 CloudBase 网关校验后取可信 uid（前端明文 uid 一律不传、不采信）
+  // 注意：v4 SDK 的 getAccessToken() 在没有登录态时会回退返回 Publishable Key，
+  // 绝不能把它当作用户 JWT 透传，否则云函数网关验签会失败并报 UNAUTHORIZED
+  const publishableKey = String(import.meta.env.VITE_CLOUDBASE_ACCESS_KEY || '')
   let accessToken = ''
   try {
     const t: any = await cloudAuth.getAccessToken()
     accessToken = String(t?.accessToken || '')
   } catch { /* 兼容模式回退到 getLoginState */ }
-  if (!accessToken) {
+  if (!accessToken || accessToken === publishableKey) {
     try {
       const s: any = await cloudAuth.getLoginState()
-      accessToken = String(s?.accessToken || '')
+      accessToken = String(s?.session?.access_token || s?.accessToken || s?.access_token || '')
     } catch { /* 未登录时继续，交由云函数返回 UNAUTHORIZED */ }
   }
+  if (accessToken === publishableKey) accessToken = ''
 
   let res: any
   try {
