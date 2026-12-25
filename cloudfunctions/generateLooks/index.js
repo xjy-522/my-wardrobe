@@ -1,5 +1,5 @@
 const { wrap, requireUid, db, _, BizError, todayBeijing, dateKey } = require('./_common/util')
-const { C, getUser } = require('./_common/db')
+const { C, ensureUserWithWelcome } = require('./_common/db')
 const vton = require('./_common/vton')
 const { getWeather } = require('./_common/weather')
 
@@ -59,8 +59,8 @@ exports.main = wrap(async (event) => {
   const occasion = String(event.occasion || '日常通勤').trim().slice(0, 24)
   const city = String(event.city || '常州').trim()
 
-  const user = await getUser(uid)
-  if (!user) throw new BizError('UNAUTHORIZED', '请先登录后再使用')
+  const user = await ensureUserWithWelcome(uid)
+  if (!user) throw new BizError('INTERNAL', '用户档案初始化失败，请重试')
 
   const freeRemain = Math.max(0, 3 - (user.freeDate === today ? (user.freeUsed || 0) : 0))
   const extraCredits = user.extraCredits || 0

@@ -1,5 +1,5 @@
 const { wrap, requireUid, db, _, BizError, todayBeijing, dateKey, getDocOrNull } = require('./util')
-const { C, getUser, addPoints } = require('./db')
+const { C, getUser, ensureUserWithWelcome, addPoints } = require('./db')
 
 /** 签到风控骨架：正式上线前接入设备指纹与 IP 统计表后启用冻结 */
 async function riskCheck(uid, context) {
@@ -26,8 +26,8 @@ const checkIn = wrap(async (event, context) => {
   const risk = await riskCheck(uid, context)
   if (risk.blocked) throw new BizError('RISK_FROZEN', '签到存在异常，已暂时冻结，请联系客服申诉')
 
-  const user = await getUser(uid)
-  if (!user) throw new BizError('UNAUTHORIZED', '请先登录后再使用')
+  const user = await getUser(uid) || await ensureUserWithWelcome(uid)
+  if (!user) throw new BizError('INTERNAL', '用户档案初始化失败，请重试')
 
   const streak = user.lastCheckDate === yesterdayBeijing() ? (user.streak || 0) + 1 : 1
   const cycle = Math.floor(streak / 7)

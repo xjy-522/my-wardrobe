@@ -58,6 +58,19 @@ async function ensureUser(uid, phone = '', inviteCode = '', invitedBy = '') {
   }
 }
 
+/** 幂等取档案；若缺失则补建并发放新用户 100 积分，避免被误判为未登录 */
+async function ensureUserWithWelcome(uid) {
+  const existing = await getUser(uid)
+  if (existing) return existing
+  const user = await ensureUser(uid)
+  if (user) {
+    await db.collection(C.LEDGER).add({
+      data: { uid, title: '新用户注册', delta: 100, status: '已到账', createdAt: new Date().toISOString() },
+    })
+  }
+  return user
+}
+
 /** 积分原子变更 + 流水，禁止先读后写覆盖余额 */
 async function addPoints(uid, delta, title, status = '已到账') {
   await db.collection(C.USERS).doc(uid).update({
@@ -89,4 +102,4 @@ function publicUser(u) {
   }
 }
 
-module.exports = { C, getUser, ensureUser, addPoints, publicUser }
+module.exports = { C, getUser, ensureUser, ensureUserWithWelcome, addPoints, publicUser }
