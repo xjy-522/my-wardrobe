@@ -15,20 +15,27 @@ const C = {
   VTON_JOBS: 'vton_jobs',
 }
 
+/**
+ * pgdoc 会把纯数字字符串 _id（如 213598507425419264）转换成数值主键，
+ * 导致按字符串回查/更新全部落空；加非数字前缀 u_ 规避，并兼容旧主键。
+ */
+function userDocId(uid) { return `u_${uid}` }
+
 async function getUser(uid) {
-  // pgdoc 下 _id 主键查询可靠；纯数字字符串 uid 在 where 条件中可能匹配不到
-  return getDocOrNull(C.USERS, uid)
+  return (await getDocOrNull(C.USERS, userDocId(uid))) || (await getDocOrNull(C.USERS, uid))
 }
 
-/** 按主键更新用户档案（仍使用 uid 字符串 _id，与建档一致） */
+/** 按主键更新用户档案，优先新前缀主键，兼容旧主键 */
 async function updateUser(uid, data) {
+  let r = await db.collection(C.USERS).doc(userDocId(uid)).update({ data })
+  if ((r && r.updated) || 0) return r
   return db.collection(C.USERS).doc(String(uid)).update({ data })
 }
 
 function defaultUser(uid, phone = '', inviteCode = '', invitedBy = '') {
   const now = new Date().toISOString()
   return {
-    _id: uid,
+    _id: userDocId(uid),
     uid,
     phone,
     phoneMask: maskPhone(phone),
@@ -111,4 +118,4 @@ function publicUser(u) {
   }
 }
 
-module.exports = { C, getUser, updateUser, ensureUser, ensureUserWithWelcome, addPoints, publicUser }
+module.exports = { C, userDocId, getUser, updateUser, ensureUser, ensureUserWithWelcome, addPoints, publicUser }

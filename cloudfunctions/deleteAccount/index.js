@@ -1,5 +1,5 @@
 const { wrap, requireUid, db, app } = require('./_common/util')
-const { C } = require('./_common/db')
+const { C, userDocId } = require('./_common/db')
 const vton = require('./_common/vton')
 
 /** 注销彻底删除：自有数据库集合 + COS 文件 + 第三方侧人像与合成图 */
@@ -29,7 +29,8 @@ exports.main = wrap(async () => {
   const third = await vton.deleteByUser(uid)
 
   // 5. 最后删除用户主档，积分余额与流水随之清零
-  await db.collection(C.USERS).doc(uid).remove().catch(() => {})
+  await db.collection(C.USERS).doc(userDocId(uid)).remove().catch(() => {})
+  await db.collection(C.USERS).doc(String(uid)).remove().catch(() => {})
   await db.collection(C.USERS).where({ uid }).remove().catch(() => {})
 
   return { deleted: true, filesRemoved: fileIDs.length, thirdPartyDeleted: third.deleted }
