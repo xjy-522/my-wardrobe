@@ -3,6 +3,8 @@ import { callFn } from './api'
 
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp']
 const MAX_BYTES = 10 * 1024 * 1024
+// PG 模式云存储：需在控制台创建同名 Bucket 并配置 storage.objects 的 RLS 策略
+const BUCKET = 'wardrobe'
 
 /**
  * H5 与 Capacitor WebView 均使用原生 file input 支持相册多选，
@@ -35,17 +37,20 @@ export async function uploadImage(uid: string, file: File, dir: 'photos' | 'case
   if (!uid) throw new Error('请先登录后再上传')
   const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'
   const cloudPath = `users/${uid}/${dir}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
-  const res: any = await cloudApp.uploadFile({ cloudPath, filePath: file })
-  const fileID = String(res?.fileID || '')
-  if (!fileID) throw new Error('上传失败，请重试')
-  // 元数据登记到云函数，便于注销时按 uid 精确清理 COS 对象
+  const { data, error } = await cloudApp.storage.from(BUCKET).upload(cloudPath, file, {
+    contentType: file.type,
+  })
+  if (error || !data) throw new Error(`图片上传失败：${String((error as any)?.message || error || '未知错误')}`)
+  const fileID = String(data.fullPath || data.path || cloudPath)
+  // 元数据登记到云函数，便于注销时按 uid 精确清理对象
   await callFn('profile', { action: 'registerFile', fileID, dir })
   return fileID
 }
 
 export async function getTempFileURL(fileID: string): Promise<string> {
-  const res: any = await cloudApp.getTempFileURL({ fileList: [fileID] })
-  return String(res?.fileList?.[0]?.tempFileURL || '')
+  const { data, error } = await cloudApp.storage.from(BUCKET).createSignedUrl(fileID, 3600)
+  if (error || !data) throw new Error(`获取图片链接失败：${String((error as any)?.message || error || '未知错误')}`)
+  return String((data as any).fullSignedURL || '')
 }
 
 /** 保存到本地相册：App 走原生插件，H5 走下载；本期不接系统分享面板 */
