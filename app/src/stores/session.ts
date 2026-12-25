@@ -54,7 +54,7 @@ export const useSessionStore = defineStore('session', {
       this.ready = true
     },
     async readLedger() {
-      return callFn('points', { action: 'ledger' })
+      return callFn('login', { action: 'ledger' })
     },
   },
 })

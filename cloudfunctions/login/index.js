@@ -1,11 +1,14 @@
 const { wrap, requireUid, app, db, _, todayBeijing, maskPhone } = require('./_common/util')
 const { C, getUser, ensureUser, addPoints, publicUser } = require('./_common/db')
+const pointsActions = require('./_common/points')
+
+const POINTS_ACTIONS = ['checkIn', 'redeem', 'ledger', 'inviteRecords']
 
 /**
  * 登录 / 注册后初始化：幂等发放新用户 100 积分、绑定一级邀请关系与奖励解锁。
- * 注册/登录鉴权由 CloudBase Auth 完成，本函数只做业务建档。
+ * 同时承载签到/兑换/积分流水/邀请记录（已验证本函数身份链路可用，避免多函数版本差异）。
  */
-exports.main = wrap(async (event) => {
+const initUser = wrap(async (event) => {
   const uid = await requireUid()
   const info = await app.auth().getUserInfo()
   const phone = String(info && (info.phoneNumber || info.phone) || '')
@@ -59,3 +62,9 @@ exports.main = wrap(async (event) => {
 
   return publicUser(user)
 })
+
+exports.main = async (event, context) => {
+  const action = String((event || {}).action || '')
+  if (POINTS_ACTIONS.includes(action)) return pointsActions.handle(action, event || {}, context || {})
+  return initUser(event, context)
+}

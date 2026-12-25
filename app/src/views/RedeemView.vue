@@ -17,7 +17,7 @@ async function redeem(kind: 'pack' | 'hd', cost: number) {
   err.value = ''
   busy.value = true
   try {
-    await callFn('points', { action: 'redeem', kind })
+    await callFn('login', { action: 'redeem', kind })
     await session.refresh()
     err.value = '兑换成功，权益已到账（长期有效，用完为止）'
   } catch (e) { err.value = errorMessage(e) } finally { busy.value = false }

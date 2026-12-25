@@ -15,7 +15,7 @@ const ruleOpen = ref(false)
 onMounted(loadLedger)
 async function loadLedger() {
   try {
-    const r = await callFn<{ ledger: any[] }>('points', { action: 'ledger' })
+    const r = await callFn<{ ledger: any[] }>('login', { action: 'ledger' })
     ledger.value = r.ledger || []
   } catch (e) { err.value = errorMessage(e) }
 }
@@ -24,7 +24,7 @@ async function checkIn() {
   err.value = ''
   busy.value = true
   try {
-    await callFn('points', { action: 'checkIn' })
+    await callFn('login', { action: 'checkIn' })
     await session.refresh()
     await loadLedger()
   } catch (e) { err.value = errorMessage(e) } finally { busy.value = false }

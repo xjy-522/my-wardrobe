@@ -10,7 +10,7 @@ const err = ref('')
 
 onMounted(async () => {
   try {
-    const r = await callFn<{ records: any[] }>('points', { action: 'inviteRecords' })
+    const r = await callFn<{ records: any[] }>('login', { action: 'inviteRecords' })
     records.value = r.records || []
   } catch (e) { err.value = errorMessage(e) }
 })
