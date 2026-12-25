@@ -62,13 +62,9 @@ async function ensureUser(uid, phone = '', inviteCode = '', invitedBy = '') {
   const existing = await getUser(uid)
   if (existing) return existing
   const user = defaultUser(uid, phone, inviteCode, invitedBy)
-  try {
-    await db.collection(C.USERS).add({ data: user })
-    return user
-  } catch (e) {
-    // 并发首次注册时可能已被另一请求写入，回读即可
-    return getUser(uid)
-  }
+  // pgdoc 的 add() 不保证采用 data._id，改用 doc(id).set() 定点写入主键，确保回查必中
+  await db.collection(C.USERS).doc(userDocId(uid)).set({ data: user })
+  return getUser(uid) || user
 }
 
 /** 幂等取档案；若缺失则补建并发放新用户 100 积分，避免被误判为未登录 */
@@ -91,7 +87,7 @@ async function ensureUserWithWelcome(uid) {
 async function addPoints(uid, delta, title, status = '已到账') {
   const now = new Date().toISOString()
   const u = await getUser(uid)
-  if (!u) throw new Error('USER_NOT_FOUND')
+  if (!u) throw new Error(`USER_NOT_FOUND(${userDocId(uid)})`)
   const cur = Number(u.points || 0)
   const next = cur + Number(delta)
   await updateUser(uid, { points: next, updatedAt: now })
