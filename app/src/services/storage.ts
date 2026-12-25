@@ -41,7 +41,8 @@ export async function uploadImage(uid: string, file: File, dir: 'photos' | 'case
     contentType: file.type,
   })
   if (error || !data) throw new Error(`图片上传失败：${String((error as any)?.message || error || '未知错误')}`)
-  const fileID = String(data.fullPath || data.path || cloudPath)
+  // createSignedUrl 接收 bucket 内 path（不含 bucket 名），与 users/<uid>/... 归属校验兼容
+  const fileID = String(data.path || cloudPath)
   // 元数据登记到云函数，便于注销时按 uid 精确清理对象
   await callFn('profile', { action: 'registerFile', fileID, dir })
   return fileID
