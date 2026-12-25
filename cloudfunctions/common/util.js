@@ -20,35 +20,52 @@ class BizError extends Error {
   }
 }
 
-/** 从平台注入的 accessToken 解析 uid（仅用于 context，绝不读客户端传来的 uid） */
-function uidFromAccessToken(token) {
+/**
+ * 向 CloudBase 网关校验 accessToken 并取回可信 user_id。
+ * 即使 token 由前端透传，也只有经过平台验签后才采信；前端明文 uid 永不采信。
+ */
+async function verifyTokenUid(token) {
+  if (!token) return ''
+  const env = process.env.TCB_ENV || ''
+  if (!env) return ''
   try {
-    const parts = String(token || '').split('.')
-    if (parts.length < 2) return ''
-    const payload = JSON.parse(Buffer.from(parts[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'))
-    if (payload.role === 'anon' || payload.role === 'service_role') return ''
-    return String(payload.sub || payload.user_id || '')
+    const r = await fetch(`https://${env}.api.tcloudbasegateway.com/auth/v1/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!r.ok) {
+      console.error('[identity] token 校验未通过', r.status)
+      return ''
+    }
+    const j = await r.json()
+    return String(j.user_id || j.sub || j.id || '')
   } catch (e) {
+    console.error('[identity] token 校验异常', e && e.message)
     return ''
   }
 }
 
 /**
  * 从 CloudBase 调用上下文取可信身份；前端传入的 uid / event.user 一律不可信。
- * 依次尝试：V1 getUserInfo → V2 context.extendedContext.userId → 平台注入的 accessToken.sub
+ * 依次尝试：getUserInfo → context.extendedContext.userId → 平台校验 accessToken
+ * （accessToken 优先取平台注入的，其次取前端随请求透传的 _accessToken，均需平台验签）
  */
 async function requireUid() {
   const ctx = callStore.getStore() || {}
+  const event = ctx.event || {}
   const ext = (ctx.context && (ctx.context.extendedContext || ctx.context.extended_context)) || {}
   let info = null
   try { info = app.auth().getUserInfo() } catch (e) { info = null }
-  const tokenUid = uidFromAccessToken(ext.accessToken || ext.token)
-  const uid = (info && (info.uid || info.customUserId)) || ext.userId || ext.uid || tokenUid || ''
+  let uid = (info && (info.uid || info.customUserId)) || ext.userId || ext.uid || ''
+  if (!uid) {
+    const token = ext.accessToken || event._accessToken || ''
+    uid = await verifyTokenUid(token)
+  }
   if (!uid) {
     console.error('[identity] 未取到用户身份', JSON.stringify({
       getUserInfo: info || null,
       extendedKeys: Object.keys(ext),
-      hasAccessToken: Boolean(ext.accessToken || ext.token),
+      hasEventToken: Boolean(event._accessToken),
       authMethod: ext.authMethod || '',
       userType: ext.userType || '',
     }))

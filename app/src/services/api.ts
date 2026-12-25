@@ -1,4 +1,4 @@
-import { cloudApp } from './cloudbase'
+import { cloudApp, cloudAuth } from './cloudbase'
 
 export class ApiError extends Error {
   code: string
@@ -21,9 +21,26 @@ const MESSAGE: Record<string, string> = {
 
 /** 所有业务写入与敏感读取统一走云函数，前端不直接写积分/流水/用户集合 */
 export async function callFn<T = any>(name: string, data: Record<string, unknown> = {}): Promise<T> {
+  // V2 云函数运行时不保证向应用层注入调用者身份，随请求附带平台签发的 accessToken，
+  // 由云函数向 CloudBase 网关校验后取可信 uid（前端明文 uid 一律不传、不采信）
+  let accessToken = ''
+  try {
+    const t: any = await cloudAuth.getAccessToken()
+    accessToken = String(t?.accessToken || '')
+  } catch { /* 兼容模式回退到 getLoginState */ }
+  if (!accessToken) {
+    try {
+      const s: any = await cloudAuth.getLoginState()
+      accessToken = String(s?.accessToken || '')
+    } catch { /* 未登录时继续，交由云函数返回 UNAUTHORIZED */ }
+  }
+
   let res: any
   try {
-    res = await cloudApp.callFunction({ name, data })
+    res = await cloudApp.callFunction({
+      name,
+      data: accessToken ? { ...data, _accessToken: accessToken } : data,
+    })
   } catch (err: any) {
     const code = String(err?.code || err?.message || 'NETWORK')
     throw new ApiError(code, '网络或服务暂时不可用，请稍后重试')
