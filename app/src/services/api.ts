@@ -21,6 +21,8 @@ const MESSAGE: Record<string, string> = {
 
 /** 所有业务写入与敏感读取统一走云函数，前端不直接写积分/流水/用户集合 */
 export async function callFn<T = any>(name: string, data: Record<string, unknown> = {}): Promise<T> {
+  // 旧 login 函数存在多版本流量残留，改用新函数名确保上传即 100% 生效
+  const fnName = name === 'login' ? 'mwLogin' : name
   // V2 云函数运行时不保证向应用层注入调用者身份，随请求附带平台签发的 accessToken，
   // 由云函数向 CloudBase 网关校验后取可信 uid（前端明文 uid 一律不传、不采信）
   // 注意：v4 SDK 的 getAccessToken() 在没有登录态时会回退返回 Publishable Key，
@@ -42,7 +44,7 @@ export async function callFn<T = any>(name: string, data: Record<string, unknown
   let res: any
   try {
     res = await cloudApp.callFunction({
-      name,
+      name: fnName,
       data: accessToken ? { ...data, _accessToken: accessToken } : data,
     })
   } catch (err: any) {
