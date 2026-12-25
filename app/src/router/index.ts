@@ -31,6 +31,10 @@ router.beforeEach(async (to) => {
   if (!isPublic && !session.uid) {
     return { path: '/auth', query: { redirect: to.fullPath } }
   }
+  // 已登录却停在登录页时，直接进入原目标页
+  if (to.path === '/auth' && session.uid) {
+    return String(to.query.redirect || '/onboarding')
+  }
   return true
 })
 

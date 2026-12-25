@@ -98,11 +98,12 @@ async function addPoints(uid, delta, title, status = '已到账') {
 
 function publicUser(u) {
   const today = todayBeijing()
+  const rawId = String(u._id || '')
   return {
-    uid: u.uid,
+    uid: String(u.uid || (rawId.startsWith('u_') ? rawId.slice(2) : rawId)),
     phone: u.phoneMask || u.phone || '',
-    points: u.points,
-    streak: u.streak,
+    points: Number(u.points || 0),
+    streak: Number(u.streak || 0),
     todayChecked: u.lastCheckDate === today,
     freeRemain: Math.max(0, 3 - (u.freeDate === today ? (u.freeUsed || 0) : 0)),
     extraCredits: u.extraCredits || 0,

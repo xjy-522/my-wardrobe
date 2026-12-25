@@ -5,6 +5,7 @@ import {
   startEmailSignUp,
   verifyEmailSignUpOtp,
   signInWithPassword,
+  currentUid,
   type SignUpOtpCallback,
 } from '../services/auth'
 import { errorMessage } from '../services/api'
@@ -75,6 +76,13 @@ async function onSubmit() {
     }
     // 兜底：若验证回调与 session 刷新存在时序差，确保 uid 就绪后再跳转
     if (!session.uid) await session.initialize()
+    if (!session.uid) {
+      const uid = await currentUid()
+      if (uid) {
+        session.uid = uid
+        await session.refresh(uid)
+      }
+    }
     await router.replace(targetPath())
   } catch (e) {
     err.value = errorMessage(e)
