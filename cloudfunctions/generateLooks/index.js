@@ -1,5 +1,5 @@
 const { wrap, requireUid, db, _, BizError, todayBeijing, dateKey } = require('./_common/util')
-const { C, ensureUserWithWelcome } = require('./_common/db')
+const { C, getUser, updateUser, ensureUserWithWelcome } = require('./_common/db')
 const vton = require('./_common/vton')
 const { getWeather } = require('./_common/weather')
 
@@ -74,13 +74,11 @@ exports.main = wrap(async (event) => {
   // 扣 3 次：优先免费额度，再扣兑换额度
   const useFree = Math.min(freeRemain, 3)
   const useExtra = 3 - useFree
-  await db.collection(C.USERS).doc(uid).update({
-    data: {
-      freeDate: today,
-      freeUsed: (user.freeDate === today ? (user.freeUsed || 0) : 0) + useFree,
-      extraCredits: _.inc(-useExtra),
-      updatedAt: now,
-    },
+  await updateUser(uid, {
+    freeDate: today,
+    freeUsed: (user.freeDate === today ? (user.freeUsed || 0) : 0) + useFree,
+    extraCredits: Math.max(0, Number(user.extraCredits || 0) - useExtra),
+    updatedAt: now,
   })
 
   // 第三方合成：失败降级为平铺拼图，并退还失败套数对应的次数（第三方失败不扣次数）
@@ -106,8 +104,10 @@ exports.main = wrap(async (event) => {
     // 退还失败部分：按免费优先回补，再补回兑换额度
     const refundFree = Math.min(useFree, 3 - charged)
     const refundExtra = (3 - charged) - refundFree
-    await db.collection(C.USERS).doc(uid).update({
-      data: { freeUsed: _.inc(-refundFree), extraCredits: _.inc(refundExtra) },
+    const after = await getUser(uid)
+    await updateUser(uid, {
+      freeUsed: Math.max(0, Number(after && after.freeUsed || 0) - refundFree),
+      extraCredits: Number(after && after.extraCredits || 0) + refundExtra,
     })
   }
 

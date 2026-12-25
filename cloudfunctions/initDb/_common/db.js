@@ -16,7 +16,15 @@ const C = {
 }
 
 async function getUser(uid) {
-  return getDocOrNull(C.USERS, uid)
+  const r = await db.collection(C.USERS).where({ uid }).limit(1).get()
+  return (r && r.data && r.data[0]) || null
+}
+
+/** 用 uid 字段更新用户档案，避开 pgdoc 下 _id 字符串/数字类型差异 */
+async function updateUser(uid, data) {
+  const r = await db.collection(C.USERS).where({ uid }).update({ data })
+  if ((r && r.updated) || 0) return r
+  return db.collection(C.USERS).doc(String(uid)).update({ data })
 }
 
 function defaultUser(uid, phone = '', inviteCode = '', invitedBy = '') {
@@ -71,16 +79,29 @@ async function ensureUserWithWelcome(uid) {
   return user
 }
 
-/** 积分原子变更 + 流水，禁止先读后写覆盖余额 */
+/**
+ * 积分变更 + 流水：pgdoc 对 _.inc 支持不稳定，改用「带旧值条件的乐观锁更新」，
+ * 避免并发覆盖，同时不依赖 _id 类型。
+ */
 async function addPoints(uid, delta, title, status = '已到账') {
-  await db.collection(C.USERS).doc(uid).update({
-    data: { points: _.inc(delta), updatedAt: new Date().toISOString() },
+  const now = new Date().toISOString()
+  const u = await getUser(uid)
+  if (!u) throw new Error('USER_NOT_FOUND')
+  const cur = Number(u.points || 0)
+  const next = cur + Number(delta)
+  let r = await db.collection(C.USERS).where({ uid, points: cur }).update({
+    data: { points: next, updatedAt: now },
   })
+  if (!(r && r.updated)) {
+    const fresh = await getUser(uid)
+    const freshCur = Number(fresh && fresh.points || 0)
+    r = await db.collection(C.USERS).where({ uid, points: freshCur }).update({
+      data: { points: freshCur + Number(delta), updatedAt: now },
+    })
+    if (!(r && r.updated)) throw new Error('POINTS_UPDATE_CONFLICT')
+  }
   await db.collection(C.LEDGER).add({
-    data: {
-      uid, title, delta, status,
-      createdAt: new Date().toISOString(),
-    },
+    data: { uid, title, delta, status, createdAt: now },
   })
 }
 
@@ -102,4 +123,4 @@ function publicUser(u) {
   }
 }
 
-module.exports = { C, getUser, ensureUser, ensureUserWithWelcome, addPoints, publicUser }
+module.exports = { C, getUser, updateUser, ensureUser, ensureUserWithWelcome, addPoints, publicUser }

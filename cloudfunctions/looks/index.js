@@ -34,9 +34,12 @@ exports.main = wrap(async (event) => {
     await db.collection(C.LOOKS).doc(key).update({ data: { woreKey: k } })
     const ids = (look.items || []).map((x) => x.id).filter(Boolean)
     if (ids.length) {
-      await db.collection(C.WARDROBE).where({ uid, _id: _.in(ids) }).update({
-        data: { wearCount: _.inc(1) },
-      })
+      const items = (await db.collection(C.WARDROBE).where({ uid, _id: _.in(ids) }).get()).data || []
+      for (const it of items) {
+        await db.collection(C.WARDROBE).doc(it._id).update({
+          data: { wearCount: Number(it.wearCount || 0) + 1 },
+        })
+      }
     }
     return { woreKey: k }
   }

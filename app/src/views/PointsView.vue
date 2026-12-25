@@ -24,7 +24,10 @@ async function checkIn() {
   err.value = ''
   busy.value = true
   try {
-    await callFn('login', { action: 'checkIn' })
+    const r = await callFn<{ streak: number; points?: number }>('login', { action: 'checkIn' })
+    session.streak = r.streak
+    if (typeof r.points === 'number') session.points = r.points
+    session.todayChecked = true
     await session.refresh()
     await loadLedger()
   } catch (e) { err.value = errorMessage(e) } finally { busy.value = false }

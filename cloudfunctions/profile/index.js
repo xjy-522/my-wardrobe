@@ -1,5 +1,5 @@
 const { wrap, requireUid, db, _, BizError } = require('./_common/util')
-const { C, getUser } = require('./_common/db')
+const { C, getUser, updateUser } = require('./_common/db')
 
 const DEFAULT_PREFERENCE = {
   style: { 简约: 0.82, 温柔: 0.68, 轻熟: 0.51 },
@@ -18,16 +18,14 @@ exports.main = wrap(async (event) => {
   const now = new Date().toISOString()
 
   if (action === 'setConsent') {
-    await db.collection(C.USERS).doc(uid).update({ data: { authorized: Boolean(event.authorized), updatedAt: now } })
+    await updateUser(uid, { authorized: Boolean(event.authorized), updatedAt: now })
     return { authorized: Boolean(event.authorized) }
   }
 
   if (action === 'savePhoto') {
     const fileID = String(event.fileID || '')
     if (!fileID) throw new BizError('INVALID_PARAM', '缺少全身照文件')
-    await db.collection(C.USERS).doc(uid).update({
-      data: { fullPhotoFileID: fileID, authorized: true, profileDone: true, updatedAt: now },
-    })
+    await updateUser(uid, { fullPhotoFileID: fileID, authorized: true, profileDone: true, updatedAt: now })
     return { fileID }
   }
 

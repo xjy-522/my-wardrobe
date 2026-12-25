@@ -1,5 +1,5 @@
 const { wrap, requireUid, app, db, _, todayBeijing, maskPhone } = require('./_common/util')
-const { C, getUser, ensureUser, addPoints, publicUser } = require('./_common/db')
+const { C, getUser, updateUser, ensureUser, addPoints, publicUser } = require('./_common/db')
 const pointsActions = require('./_common/points')
 
 const POINTS_ACTIONS = ['checkIn', 'redeem', 'ledger', 'inviteRecords']
@@ -37,7 +37,7 @@ const initUser = wrap(async (event) => {
 
   // 每日免费额度按北京时间自然日重置
   if (user.freeDate !== today) {
-    await db.collection(C.USERS).doc(uid).update({ data: { freeDate: today, freeUsed: 0, updatedAt: now } })
+    await updateUser(uid, { freeDate: today, freeUsed: 0, updatedAt: now })
     user.freeDate = today
     user.freeUsed = 0
   }
@@ -46,16 +46,11 @@ const initUser = wrap(async (event) => {
   if (user.invitedBy && user.inviteRewardStatus === '待解锁') {
     const hasLook = await db.collection(C.LOOKS).where({ uid }).limit(1).get()
     if (user.authorized || (hasLook.data && hasLook.data.length)) {
-      await db.collection(C.USERS).doc(user.invitedBy).update({
-        data: { points: _.inc(50), updatedAt: now },
-      })
-      await db.collection(C.LEDGER).add({
-        data: { uid: user.invitedBy, title: '邀请好友注册并完成验证', delta: 50, status: '已到账', createdAt: now },
-      })
+      await addPoints(user.invitedBy, 50, '邀请好友注册并完成验证', '已到账')
       await db.collection(C.INVITES).where({ uid: user.invitedBy, inviteeUid: uid }).update({
         data: { status: '已到账', updatedAt: now },
       })
-      await db.collection(C.USERS).doc(uid).update({ data: { inviteRewardStatus: '已到账' } })
+      await updateUser(uid, { inviteRewardStatus: '已到账', updatedAt: now })
       user.inviteRewardStatus = '已到账'
     }
   }
