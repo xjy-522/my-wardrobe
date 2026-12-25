@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   startEmailSignUp,
@@ -24,6 +24,12 @@ const agreed = ref(true)
 const busy = ref(false)
 const err = ref('')
 const inviteCode = String(route.query.invite_code || '')
+const targetPath = () => String(route.query.redirect || '/onboarding')
+
+// 已登录状态停在 /auth 时直接进入目标页，避免重复验证
+onMounted(() => {
+  if (session.uid) router.replace(targetPath())
+})
 
 function unwrap<T>(res: { data?: T; error?: any }): T {
   if (res?.error) throw new Error(res.error.message || String(res.error))
@@ -67,8 +73,9 @@ async function onSubmit() {
       unwrap(await signInWithPassword(account.value.trim(), password.value))
       await session.refresh()
     }
-    const redirect = String(route.query.redirect || '')
-    await router.replace(redirect || '/onboarding')
+    // 兜底：若验证回调与 session 刷新存在时序差，确保 uid 就绪后再跳转
+    if (!session.uid) await session.initialize()
+    await router.replace(targetPath())
   } catch (e) {
     err.value = errorMessage(e)
   } finally {
