@@ -4,8 +4,9 @@ name: Sync from Gitee
 # 本机到 GitHub 443 受限时，由 GitHub 云端完成拉取与推送。
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '*/30 * * * *'
+  # 定时同步已暂停，需要恢复时取消下面两行注释
+  # schedule:
+  #   - cron: '*/30 * * * *'
 
 permissions:
   contents: write
