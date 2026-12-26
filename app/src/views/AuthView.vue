@@ -25,7 +25,7 @@ const agreed = ref(true)
 const busy = ref(false)
 const err = ref('')
 const inviteCode = String(route.query.invite_code || '')
-const targetPath = () => String(route.query.redirect || '/onboarding')
+const targetPath = () => String(route.query.redirect || (session.profileDone ? '/today' : '/onboarding'))
 
 // 已登录状态停在 /auth 时直接进入目标页，避免重复验证
 onMounted(() => {

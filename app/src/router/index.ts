@@ -33,7 +33,7 @@ router.beforeEach(async (to) => {
   }
   // 已登录却停在登录页时，直接进入原目标页
   if (to.path === '/auth' && session.uid) {
-    return String(to.query.redirect || '/onboarding')
+    return String(to.query.redirect || (session.profileDone ? '/today' : '/onboarding'))
   }
   return true
 })

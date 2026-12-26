@@ -46,6 +46,8 @@ export const useSessionStore = defineStore('session', {
     async refresh(uid?: string, inviteCode?: string) {
       const p = await bootstrapUser(inviteCode)
       this.apply(p)
+      // 云函数未回传 uid（旧版本代码）时，从平台 token 兜底，避免守卫反复打回登录页
+      if (!this.uid) this.uid = await currentUid()
       return p
     },
     async logout() {

@@ -33,10 +33,30 @@ export function bootstrapUser(inviteCode?: string) {
   return callFn<UserProfile>('login', { inviteCode: inviteCode || '' })
 }
 
+/** 从平台签发的 JWT payload 解析 user_id，作为 getLoginState 无 uid 时的兜底 */
+function decodeJwtUid(token: string): string {
+  try {
+    const seg = String(token || '').split('.')[1]
+    if (!seg) return ''
+    const b64 = seg.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = b64 + (b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '')
+    const bytes = Uint8Array.from(atob(padded), (c) => c.charCodeAt(0))
+    const claims = JSON.parse(new TextDecoder().decode(bytes))
+    return String(claims.user_id || claims.sub || claims.uid || '')
+  } catch {
+    return ''
+  }
+}
+
 export async function currentUid(): Promise<string> {
   try {
-    const state = await cloudAuth.getLoginState()
-    return String((state as any)?.user?.uid || (state as any)?.uid || '')
+    const state: any = await cloudAuth.getLoginState()
+    const uid = String(state?.user?.uid || state?.uid || '')
+    if (uid) return uid
+  } catch { /* 继续用 accessToken 兜底 */ }
+  try {
+    const t: any = await cloudAuth.getAccessToken()
+    return decodeJwtUid(String(t?.accessToken || ''))
   } catch {
     return ''
   }
