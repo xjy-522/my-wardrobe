@@ -7,6 +7,32 @@ const VALID_CATEGORIES = ['上装', '下装', '外套', '连身装', '鞋子', '
 function itemDocId(uid) {
   return `w_${uid}_${Date.now().toString(36)}_${randomCode(6)}`
 }
+function indexDocId(uid) {
+  return `widx_${uid}`
+}
+
+/** pgdoc 下仅 .doc(id).set() / .get() 稳定可靠，where 与 _.inc 均不可用 */
+async function putDoc(id, data) {
+  try {
+    await db.collection(C.WARDROBE).doc(String(id)).set({ data })
+  } catch (e) {
+    await db.collection(C.WARDROBE).doc(String(id)).update({ data })
+  }
+}
+
+async function getIndex(uid) {
+  const idx = await getDocOrNull(C.WARDROBE, indexDocId(uid))
+  return Array.isArray(idx && idx.ids) ? idx.ids : []
+}
+async function saveIndex(uid, ids) {
+  await putDoc(indexDocId(uid), {
+    _id: indexDocId(uid),
+    uid,
+    ownerKey: userDocId(uid),
+    ids: [...new Set(ids)],
+    updatedAt: new Date().toISOString(),
+  })
+}
 
 async function assertOwn(uid, id) {
   const doc = await getDocOrNull(C.WARDROBE, id)
@@ -16,7 +42,7 @@ async function assertOwn(uid, id) {
   return doc
 }
 
-/** 衣橱单品 CRUD；所有读写强制按 uid 隔离 */
+/** 衣橱单品 CRUD；全部使用主键点查/定点写，彻底绕开 pgdoc 的 where 限制 */
 exports.main = wrap(async (event) => {
   const uid = await requireUid()
   const action = String(event.action || 'list')
@@ -24,22 +50,9 @@ exports.main = wrap(async (event) => {
   const ownerKey = userDocId(uid)
 
   if (action === 'list') {
-    // pgdoc 对纯数字字符串 uid 的 where 条件匹配不可靠，新增非数字 ownerKey 做主查询，
-    // 同时兼容历史无 ownerKey 的数据，合并去重后按创建时间倒序返回
-    const merged = new Map()
-    try {
-      const r = await db.collection(C.WARDROBE).where({ ownerKey }).orderBy('createdAt', 'desc').limit(500).get()
-      for (const d of (r.data || [])) merged.set(String(d._id), d)
-    } catch (e) {
-      console.error('[wardrobe] ownerKey 查询失败', e && e.message)
-    }
-    try {
-      const r2 = await db.collection(C.WARDROBE).where({ uid }).orderBy('createdAt', 'desc').limit(500).get()
-      for (const d of (r2.data || [])) merged.set(String(d._id), d)
-    } catch (e) {
-      console.error('[wardrobe] uid 兼容查询失败', e && e.message)
-    }
-    const items = [...merged.values()].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    const ids = await getIndex(uid)
+    const docs = await Promise.all(ids.map((id) => getDocOrNull(C.WARDROBE, id).catch(() => null)))
+    const items = docs.filter(Boolean).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
     return { items }
   }
 
@@ -63,8 +76,8 @@ exports.main = wrap(async (event) => {
       createdAt: now,
       updatedAt: now,
     }
-    // 定点写主键，确保创建后立刻可按 _id 回查
-    await db.collection(C.WARDROBE).doc(_id).set({ data })
+    await putDoc(_id, data)
+    await saveIndex(uid, [...(await getIndex(uid)), _id])
     return { item: data }
   }
 
@@ -74,14 +87,14 @@ exports.main = wrap(async (event) => {
     for (const k of EDITABLE) if (event[k] !== undefined) {
       patch[k] = k === 'category' && !VALID_CATEGORIES.includes(event[k]) ? doc.category || '待分类' : event[k]
     }
-    patch.updatedAt = now
-    await db.collection(C.WARDROBE).doc(doc._id).update({ data: patch })
+    await putDoc(doc._id, { ...doc, ...patch, updatedAt: now })
     return { ok: true }
   }
 
   if (action === 'delete') {
     const doc = await assertOwn(uid, event.id)
     await db.collection(C.WARDROBE).doc(doc._id).remove()
+    await saveIndex(uid, (await getIndex(uid)).filter((id) => id !== doc._id))
     return { ok: true }
   }
 
