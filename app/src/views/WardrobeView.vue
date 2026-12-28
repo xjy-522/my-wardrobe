@@ -1,39 +1,160 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { callFn, errorMessage } from '../services/api'
-import { pickImages, uploadImage } from '../services/storage'
+import { getTempFileURL, pickImages, uploadImage } from '../services/storage'
+import { classifyImage, ITEM_CATEGORIES } from '../services/classify'
 import { useSessionStore } from '../stores/session'
 import type { WardrobeItem } from '../types'
 
+interface Draft {
+  key: string
+  file: File
+  url: string
+  name: string
+  category: string
+  color: string
+  by: string
+}
+
 const session = useSessionStore()
-const categories = ['全部', '上装', '下装', '外套', '连身装', '鞋子', '首饰', '配饰']
+const categories = ['全部', ...ITEM_CATEGORIES]
 const active = ref('全部')
 const items = ref<WardrobeItem[]>([])
+const urlMap = ref<Record<string, string>>({})
 const busy = ref(false)
 const err = ref('')
 
+// 上传预览与自动分类
+const drafts = ref<Draft[]>([])
+const showPicker = ref(false)
+const classifying = ref(false)
+const uploading = ref(false)
+const progress = ref('')
+
+// 单品大图预览 / 校对
+const previewItem = ref<WardrobeItem | null>(null)
+const previewBusy = ref(false)
+
+const filtered = computed(() => items.value.filter((x) => active.value === '全部' || x.category === active.value))
+
+function todayKey(): string {
+  const d = new Date(Date.now() + 8 * 3600 * 1000)
+  return d.toISOString().slice(0, 10)
+}
+function isNew(it: WardrobeItem): boolean {
+  return String(it.createdAt || '').slice(0, 10) === todayKey()
+}
+
+async function hydrateUrls() {
+  const pending = items.value.filter((it) => it.fileID && !urlMap.value[it.fileID])
+  for (let i = 0; i < pending.length; i += 6) {
+    await Promise.all(pending.slice(i, i + 6).map(async (it) => {
+      try {
+        const url = await getTempFileURL(it.fileID)
+        if (url) urlMap.value = { ...urlMap.value, [it.fileID]: url }
+      } catch { /* 单张链接失败不阻塞列表 */ }
+    }))
+  }
+}
+
 async function load() {
-  const r = await callFn<{ items: WardrobeItem[] }>('wardrobe', { action: 'list' })
-  items.value = r.items || []
+  try {
+    const r = await callFn<{ items: WardrobeItem[] }>('wardrobe', { action: 'list' })
+    items.value = r.items || []
+    await hydrateUrls()
+  } catch (e) { err.value = errorMessage(e) }
 }
 onMounted(load)
 
-async function onUpload() {
+function clearDrafts() {
+  for (const d of drafts.value) URL.revokeObjectURL(d.url)
+  drafts.value = []
+}
+function closePicker() {
+  if (uploading.value) return
+  clearDrafts()
+  showPicker.value = false
+}
+
+async function onPick() {
   err.value = ''
-  busy.value = true
+  const files = await pickImages(9)
+  if (!files.length) return
+  clearDrafts()
+  drafts.value = files.map((f, i) => ({
+    key: `${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+    file: f,
+    url: URL.createObjectURL(f),
+    name: f.name.replace(/\.[^.]+$/, ''),
+    category: '识别中',
+    color: '',
+    by: '',
+  }))
+  showPicker.value = true
+  classifying.value = true
   try {
-    const files = await pickImages(9)
-    for (const f of files) {
-      const fileID = await uploadImage(session.uid, f, 'items')
+    const results = await Promise.all(files.map(classifyImage))
+    drafts.value = drafts.value.map((d, i) => ({
+      ...d,
+      category: results[i].category,
+      color: results[i].color,
+      by: results[i].by,
+    }))
+  } finally { classifying.value = false }
+}
+
+function removeDraft(key: string) {
+  const target = drafts.value.find((d) => d.key === key)
+  if (target) URL.revokeObjectURL(target.url)
+  drafts.value = drafts.value.filter((d) => d.key !== key)
+}
+
+async function onConfirmUpload() {
+  if (!drafts.value.length || uploading.value) return
+  err.value = ''
+  uploading.value = true
+  try {
+    const list = [...drafts.value]
+    for (let i = 0; i < list.length; i++) {
+      const d = list[i]
+      progress.value = `正在上传 ${i + 1}/${list.length} · ${d.name}`
+      const fileID = await uploadImage(session.uid, d.file, 'items')
       await callFn('wardrobe', {
         action: 'create', fileID,
-        name: f.name.replace(/\.[^.]+$/, ''),
-        category: active.value === '全部' ? '待分类' : active.value,
-        color: '', warmLevel: 2, seasons: [], occasions: [], styles: [],
+        name: d.name || '未命名单品',
+        category: d.category,
+        color: d.color,
+        warmLevel: 2, seasons: [], occasions: [], styles: [],
       })
     }
+    closePicker()
     await load()
-  } catch (e) { err.value = errorMessage(e) } finally { busy.value = false }
+  } catch (e) { err.value = errorMessage(e) } finally {
+    uploading.value = false
+    progress.value = ''
+  }
+}
+
+async function savePreviewCategory(cat: string) {
+  const it = previewItem.value
+  if (!it) return
+  previewBusy.value = true
+  try {
+    await callFn('wardrobe', { action: 'update', id: it._id, category: cat })
+    await load()
+    previewItem.value = items.value.find((x) => x._id === it._id) || { ...it, category: cat }
+  } catch (e) { err.value = errorMessage(e) } finally { previewBusy.value = false }
+}
+
+async function deletePreviewItem() {
+  const it = previewItem.value
+  if (!it || previewBusy.value) return
+  previewBusy.value = true
+  try {
+    await callFn('wardrobe', { action: 'delete', id: it._id })
+    previewItem.value = null
+    await load()
+  } catch (e) { err.value = errorMessage(e) } finally { previewBusy.value = false }
 }
 </script>
 
@@ -41,18 +162,82 @@ async function onUpload() {
   <div class="page">
     <div class="row" style="margin-bottom: 12px">
       <b style="font-size: 17px; flex: 1">我的衣橱 · {{ items.length }} 件</b>
-      <button class="btn mini" :disabled="busy" @click="onUpload">+ 相册多选</button>
+      <button class="btn mini" :disabled="busy" @click="onPick">+ 相册多选</button>
     </div>
-    <div class="row" style="flex-wrap: wrap; gap: 6px; margin-bottom: 12px">
+    <div class="row" style="flex-wrap: wrap; gap: 6px; margin-bottom: 14px">
       <button v-for="c in categories" :key="c" class="btn mini" :class="{ sec: active !== c }" @click="active = c">{{ c }}</button>
     </div>
     <div v-if="err" class="error">{{ err }}</div>
-    <div v-if="!items.length" class="empty">还没有单品，点「相册多选」一次录入多件</div>
-    <div v-for="it in items.filter(x => active === '全部' || x.category === active)" :key="it._id" class="card row">
-      <div class="photo-frame" style="width: 56px; min-height: 56px; margin: 0">图</div>
-      <div class="grow" style="margin-left: 10px">
-        <b style="font-size: 13px">{{ it.name }}</b>
-        <div class="tiny">{{ it.category }} · {{ it.color || '待校对' }} · 穿着 {{ it.wearCount || 0 }} 次</div>
+
+    <div v-if="!filtered.length" class="empty">还没有单品，点「相册多选」一次录入多件，上传时会自动分类</div>
+
+    <div v-else class="wardrobe-grid">
+      <div v-for="it in filtered" :key="it._id" class="wardrobe-card" @click="previewItem = it">
+        <div class="wardrobe-photo">
+          <img v-if="urlMap[it.fileID]" :src="urlMap[it.fileID]" :alt="it.name" loading="lazy" />
+          <span v-else class="wardrobe-ph">图</span>
+          <span class="wardrobe-badge">{{ it.category || '待分类' }}</span>
+          <span v-if="isNew(it)" class="wardrobe-new">NEW</span>
+        </div>
+        <div class="wardrobe-meta">
+          <div class="wardrobe-name">{{ it.name }}</div>
+          <div class="wardrobe-sub">{{ it.color || '待校对' }} · {{ it.wearCount || 0 }} 次</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 上传预览 + 自动分类校对 -->
+    <div v-if="showPicker" class="mw-modal" @click.self="closePicker">
+      <div class="mw-sheet">
+        <div class="row" style="margin-bottom: 4px">
+          <b style="font-size: 16px; flex: 1">上传预览 · 自动分类</b>
+          <button class="btn sec mini" :disabled="uploading" @click="closePicker">关闭</button>
+        </div>
+        <div class="tiny" style="margin-bottom: 12px">
+          已按文件名与图片形态自动识别类别，可直接调整后上传。
+        </div>
+        <div v-if="classifying" class="tiny" style="margin-bottom: 10px">正在自动分类…</div>
+        <div class="draft-grid">
+          <div v-for="d in drafts" :key="d.key" class="draft-card">
+            <div class="draft-photo">
+              <img :src="d.url" :alt="d.name" />
+              <span class="wardrobe-badge">{{ d.category }}</span>
+              <button class="draft-remove" :disabled="uploading" @click="removeDraft(d.key)">×</button>
+            </div>
+            <input v-model="d.name" class="draft-name" :disabled="uploading" maxlength="40" />
+            <select v-model="d.category" class="draft-select" :disabled="uploading">
+              <option v-for="c in ITEM_CATEGORIES" :key="c" :value="c">{{ c }}</option>
+            </select>
+            <div class="tiny">{{ d.color || '待校对' }} · {{ d.by === 'name' ? '名称识别' : d.by === 'visual' ? '图像识别' : '默认' }}</div>
+          </div>
+        </div>
+        <div v-if="progress" class="tiny" style="margin-top: 10px">{{ progress }}</div>
+        <button class="btn block" style="margin-top: 14px" :disabled="!drafts.length || classifying || uploading" @click="onConfirmUpload">
+          {{ uploading ? '上传中…' : `确认上传 ${drafts.length} 件` }}
+        </button>
+      </div>
+    </div>
+
+    <!-- 单品大图预览与分类校对 -->
+    <div v-if="previewItem" class="mw-modal" @click.self="previewItem = null">
+      <div class="mw-sheet">
+        <div class="row" style="margin-bottom: 10px">
+          <b style="font-size: 16px; flex: 1">{{ previewItem.name }}</b>
+          <button class="btn sec mini" :disabled="previewBusy" @click="previewItem = null">关闭</button>
+        </div>
+        <div class="preview-photo">
+          <img v-if="urlMap[previewItem.fileID]" :src="urlMap[previewItem.fileID]" :alt="previewItem.name" />
+          <span v-else>图片加载中</span>
+        </div>
+        <div class="tiny" style="margin: 10px 0">分类校对（自动分类可手动修正）</div>
+        <div class="row" style="flex-wrap: wrap; gap: 6px; margin-bottom: 14px">
+          <button v-for="c in ITEM_CATEGORIES" :key="c" class="btn mini" :class="{ sec: previewItem.category !== c }" :disabled="previewBusy" @click="savePreviewCategory(c)">
+            {{ c }}
+          </button>
+        </div>
+        <div class="row">
+          <button class="btn sec grow" :disabled="previewBusy" @click="deletePreviewItem">删除单品</button>
+        </div>
       </div>
     </div>
   </div>

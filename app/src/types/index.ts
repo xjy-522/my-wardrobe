@@ -26,4 +26,6 @@ export interface WardrobeItem {
   styles: string[]
   fileID: string
   wearCount: number
+  createdAt?: string
+  ownerKey?: string
 }

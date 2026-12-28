@@ -51,7 +51,7 @@ export async function uploadImage(uid: string, file: File, dir: 'photos' | 'case
 export async function getTempFileURL(fileID: string): Promise<string> {
   const { data, error } = await cloudApp.storage.from(BUCKET).createSignedUrl(fileID, 3600)
   if (error || !data) throw new Error(`获取图片链接失败：${String((error as any)?.message || error || '未知错误')}`)
-  return String((data as any).fullSignedURL || '')
+  return String((data as any).fullSignedURL || (data as any).signedURL || (typeof data === 'string' ? data : ''))
 }
 
 /** 保存到本地相册：App 走原生插件，H5 走下载；本期不接系统分享面板 */

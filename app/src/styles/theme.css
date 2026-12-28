@@ -144,3 +144,61 @@ button { cursor: pointer; }
   border: 1px dashed var(--line); color: var(--ink-2); font-size: 12px;
 }
 .photo-frame img { max-width: 100%; max-height: 320px; border-radius: 10px; display: block; }
+
+/* 衣橱：三列圆角卡片网格 + 角标（浅色治愈系杂志风） */
+.wardrobe-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
+.wardrobe-card { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.wardrobe-card:active .wardrobe-photo { transform: scale(.97); }
+.wardrobe-photo {
+  position: relative; aspect-ratio: 3 / 4; border-radius: 16px; overflow: hidden;
+  background: var(--soft); border: 1px solid var(--line);
+  transition: transform .2s ease;
+}
+.wardrobe-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wardrobe-ph { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--ink-2); font-size: 12px; }
+.wardrobe-badge {
+  position: absolute; top: 8px; left: 8px; padding: 2px 8px;
+  border-radius: 999px; background: rgba(255, 253, 249, .92);
+  color: var(--accent); font-size: 10px; line-height: 1.5;
+}
+.wardrobe-new {
+  position: absolute; top: 8px; right: 8px; padding: 2px 7px;
+  border-radius: 999px; background: #79b27f; color: #fff;
+  font-size: 9px; font-weight: 600; line-height: 1.5; letter-spacing: .04em;
+}
+.wardrobe-meta { text-align: center; margin-top: 7px; }
+.wardrobe-name { font-size: 13px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wardrobe-sub { font-size: 11px; color: var(--ink-2); line-height: 1.35; }
+
+/* 上传预览 / 大图校对弹层 */
+.mw-modal {
+  position: fixed; inset: 0; z-index: 50;
+  background: rgba(38, 34, 30, .52);
+  display: flex; align-items: flex-end; justify-content: center; padding: 12px;
+}
+.mw-sheet {
+  width: min(100%, 460px); max-height: 88vh; overflow-y: auto;
+  background: var(--surface); border-radius: 20px; padding: 16px;
+  border: 1px solid var(--line);
+}
+.draft-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.draft-photo {
+  position: relative; aspect-ratio: 3 / 4; border-radius: 14px;
+  overflow: hidden; background: var(--soft); border: 1px solid var(--line);
+}
+.draft-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.draft-remove {
+  position: absolute; top: 6px; right: 6px; width: 22px; height: 22px;
+  border: 0; border-radius: 50%; background: rgba(28, 27, 33, .65);
+  color: #fff; font-size: 14px; line-height: 1; padding: 0;
+}
+.draft-name, .draft-select {
+  width: 100%; border: 1px solid var(--line); border-radius: 8px;
+  padding: 5px 6px; font-size: 11px; background: var(--surface); margin-top: 6px;
+}
+.preview-photo {
+  border-radius: 16px; overflow: hidden; background: var(--soft);
+  min-height: 220px; display: flex; align-items: center; justify-content: center;
+  color: var(--ink-2); font-size: 12px;
+}
+.preview-photo img { width: 100%; max-height: 60vh; object-fit: contain; display: block; }
