@@ -3,8 +3,8 @@ const { C, userDocId } = require('./_common/db')
 
 const EDITABLE = ['name', 'category', 'subCategory', 'color', 'warmLevel', 'seasons', 'occasions', 'styles', 'fileID']
 const VALID_CATEGORIES = ['上装', '下装', '外套', '连身装', '鞋子', '首饰', '配饰', '待分类']
-const BATCH = 16
-const MAX_SLOTS = 480
+const BATCH = 4
+const MAX_SLOTS = 64
 
 function itemDocId(uid) {
   return `w_${uid}_${Date.now().toString(36)}_${randomCode(6)}`
@@ -32,19 +32,16 @@ async function probeSlots(uid, start, count) {
   }))
 }
 
-/** 找第一个空槽位，写入单品指针；不使用 where / 数组字段 / 已存在文档覆盖 */
+/** 逐个找第一个空槽位，写入单品指针；通常 1~3 次点查即可命中，避免大批量探测超时 */
 async function claimSlot(uid, itemId) {
-  for (let start = 0; start < MAX_SLOTS; start += BATCH) {
-    const probes = await probeSlots(uid, start, BATCH)
-    for (const p of probes) {
-      if (!p.doc || !p.doc.itemId) {
-        const id = slotId(uid, p.n)
-        const now = new Date().toISOString()
-        await putNewDoc(id, { _id: id, uid, ownerKey: userDocId(uid), itemId, createdAt: now })
-        const check = await getDocOrNull(C.WARDROBE, id).catch(() => null)
-        if (check && check.itemId === itemId) return { n: p.n, ok: true }
-      }
-    }
+  for (let n = 0; n < MAX_SLOTS; n++) {
+    const existing = await getDocOrNull(C.WARDROBE, slotId(uid, n)).catch(() => null)
+    if (existing && existing.itemId) continue
+    const id = slotId(uid, n)
+    const now = new Date().toISOString()
+    await putNewDoc(id, { _id: id, uid, ownerKey: userDocId(uid), itemId, createdAt: now })
+    const check = await getDocOrNull(C.WARDROBE, id).catch(() => null)
+    if (check && check.itemId === itemId) return { n, ok: true }
   }
   return { n: -1, ok: false }
 }
