@@ -26,9 +26,15 @@ async function scanItems(uid) {
   return docs
 }
 
+/**
+ * 归属校验以主键前缀为准：pgdoc 会把 18 位纯数字 uid 字段转成数值并丢失精度，
+ * 而主键 w_<uid>_0000 始终是非数字字符串，是最可靠的归属依据。
+ */
 async function assertOwn(uid, id) {
   const doc = await getDocOrNull(C.WARDROBE, id)
-  if (!doc || (String(doc.uid) !== String(uid) && doc.ownerKey !== userDocId(uid))) {
+  const belongsToId = String(id || '').startsWith(`w_${uid}_`)
+  const ownerOk = doc && (String(doc.uid) === String(uid) || doc.ownerKey === userDocId(uid))
+  if (!doc || (!belongsToId && !ownerOk)) {
     throw new BizError('FORBIDDEN', '没有权限操作该单品')
   }
   return doc

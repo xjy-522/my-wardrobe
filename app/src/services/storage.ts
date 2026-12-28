@@ -80,14 +80,25 @@ async function downloadBlobUrl(fileID: string): Promise<string> {
   return url
 }
 
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${label}超时`)), ms)),
+  ])
+}
+
 export async function getTempFileURL(fileID: string): Promise<string> {
   if (!fileID) throw new Error('缺少图片标识')
   try {
-    return await downloadBlobUrl(fileID)
+    return await withTimeout(downloadBlobUrl(fileID), 8000, '图片下载')
   } catch (downloadErr) {
     // 兜底：部分环境仅放行签名下载链接
     try {
-      const { data, error } = await cloudApp.storage.from(BUCKET).createSignedUrl(fileID, 3600)
+      const { data, error } = await withTimeout(
+        cloudApp.storage.from(BUCKET).createSignedUrl(fileID, 3600),
+        8000,
+        '签名链接',
+      )
       const signed = String((data as any)?.fullSignedURL || (data as any)?.signedURL || (typeof data === 'string' ? data : ''))
       if (!error && signed && /^https?:\/\//i.test(signed)) return signed
       throw new Error(String((error as any)?.message || error || '未返回签名链接'))
