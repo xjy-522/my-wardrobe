@@ -1,47 +1,29 @@
-const { wrap, requireUid, db, _, BizError, getDocOrNull, randomCode } = require('./_common/util')
+const { wrap, requireUid, db, _, BizError, getDocOrNull } = require('./_common/util')
 const { C, userDocId } = require('./_common/db')
 
 const EDITABLE = ['name', 'category', 'subCategory', 'color', 'warmLevel', 'seasons', 'occasions', 'styles', 'fileID']
 const VALID_CATEGORIES = ['上装', '下装', '外套', '连身装', '鞋子', '首饰', '配饰', '待分类']
-const MAX_SNAPS = 120
+const MAX_ITEMS = 120
 
-function itemDocId(uid) {
-  return `w_${uid}_${Date.now().toString(36)}_${randomCode(6)}`
-}
-function snapId(uid, n) {
-  return `wid_${uid}_${String(n).padStart(4, '0')}`
+/** 单品主键自带连续序号，无需任何额外索引文档 */
+function itemId(uid, n) {
+  return `w_${uid}_${String(n).padStart(4, '0')}`
 }
 
 /**
- * pgdoc 实测约束：where、_.inc、数组字段、以及「更新已存在文档（含新增字段）」均不可用；
- * 唯一稳定的是「新文档 .doc(id).set() + 已存在文档 .doc(id).get()」。
- * 因此用只追加、不修改的快照文档 wid_<uid>_0000... 保存 id 列表（'|' 分隔的字符串标量）：
- * 每次 create/delete 追加一份新快照，list 顺序点查到末尾取最新快照。
+ * pgdoc 实测：仅「新文档 set」「已存在文档点查」「已存在标量字段 update」稳定；
+ * where / _.inc / 数组字段 / 已存在文档新增字段 / 额外索引文档均不可靠。
+ * 因此直接以 w_<uid>_0000... 作为单品主键，顺序点查至首个空位即为列表与下一位序号；
+ * 删除采用占位文档（category='已删除'），避免空洞导致后续单品不可见。
  */
-async function readLatestSnapshot(uid) {
-  let ids = []
-  let n = 0
-  while (n < MAX_SNAPS) {
-    const d = await getDocOrNull(C.WARDROBE, snapId(uid, n)).catch(() => null)
-    if (!d || typeof d.ids !== 'string') break
-    ids = d.ids ? d.ids.split('|').filter(Boolean) : []
-    n++
+async function scanItems(uid) {
+  const docs = []
+  for (let n = 0; n < MAX_ITEMS; n++) {
+    const d = await getDocOrNull(C.WARDROBE, itemId(uid, n)).catch(() => null)
+    if (!d) break
+    if (d.category !== '已删除') docs.push(d)
   }
-  return { ids, next: n }
-}
-
-async function appendSnapshot(uid, ids, next) {
-  const id = snapId(uid, next)
-  const now = new Date().toISOString()
-  const value = [...new Set(ids)].join('|')
-  await db.collection(C.WARDROBE).doc(id).set({
-    data: { _id: id, uid, ownerKey: userDocId(uid), ids: value, createdAt: now },
-  })
-  const check = await getDocOrNull(C.WARDROBE, id).catch(() => null)
-  if (!check || check.ids !== value) {
-    throw new BizError('INTERNAL', '单品索引写入失败，请重试')
-  }
-  return next
+  return docs
 }
 
 async function assertOwn(uid, id) {
@@ -52,7 +34,7 @@ async function assertOwn(uid, id) {
   return doc
 }
 
-/** 衣橱单品 CRUD：只追加快照索引 + 单品主键定点写读 */
+/** 衣橱单品 CRUD：无索引文档，连续主键点查 */
 exports.main = wrap(async (event) => {
   const uid = await requireUid()
   const action = String(event.action || 'list')
@@ -60,15 +42,21 @@ exports.main = wrap(async (event) => {
   const ownerKey = userDocId(uid)
 
   if (action === 'list') {
-    const { ids, next } = await readLatestSnapshot(uid)
-    const docs = await Promise.all(ids.map((id) => getDocOrNull(C.WARDROBE, id).catch(() => null)))
-    const items = docs.filter(Boolean).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-    return { items, _diag: { indexed: ids.length, found: items.length, snaps: next } }
+    const items = (await scanItems(uid)).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    return { items, _diag: { found: items.length } }
   }
 
   if (action === 'create') {
+    // 一次顺序点查：记录首个可复用序号（空位或占位删除），遇到首个不存在即停止
+    let next = -1
+    for (let n = 0; n < MAX_ITEMS; n++) {
+      const d = await getDocOrNull(C.WARDROBE, itemId(uid, n)).catch(() => null)
+      if (!d) { next = n; break }
+      if (d.category === '已删除' && next < 0) next = n
+    }
+    if (next < 0) throw new BizError('INVALID_PARAM', '衣橱单品已达上限')
+    const _id = itemId(uid, next)
     const category = VALID_CATEGORIES.includes(event.category) ? event.category : '待分类'
-    const _id = itemDocId(uid)
     const data = {
       _id,
       uid,
@@ -87,9 +75,11 @@ exports.main = wrap(async (event) => {
       updatedAt: now,
     }
     await db.collection(C.WARDROBE).doc(_id).set({ data })
-    const state = await readLatestSnapshot(uid)
-    const snap = await appendSnapshot(uid, [...state.ids, _id], state.next)
-    return { item: data, _snap: snap }
+    const check = await getDocOrNull(C.WARDROBE, _id).catch(() => null)
+    if (!check || check.name !== data.name) {
+      throw new BizError('INTERNAL', '单品写入校验失败，请重试')
+    }
+    return { item: data, _index: next }
   }
 
   if (action === 'update') {
@@ -104,9 +94,9 @@ exports.main = wrap(async (event) => {
 
   if (action === 'delete') {
     const doc = await assertOwn(uid, event.id)
-    await db.collection(C.WARDROBE).doc(doc._id).remove()
-    const state = await readLatestSnapshot(uid)
-    await appendSnapshot(uid, state.ids.filter((id) => id !== doc._id), state.next)
+    await db.collection(C.WARDROBE).doc(doc._id).update({
+      data: { category: '已删除', name: '', fileID: '', updatedAt: now },
+    })
     return { ok: true }
   }
 
