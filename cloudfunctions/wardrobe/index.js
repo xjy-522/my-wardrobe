@@ -1,5 +1,5 @@
 const { wrap, requireUid, db, _, BizError, getDocOrNull, randomCode } = require('./_common/util')
-const { C, userDocId } = require('./_common/db')
+const { C, userDocId, getUser } = require('./_common/db')
 
 const EDITABLE = ['name', 'category', 'subCategory', 'color', 'warmLevel', 'seasons', 'occasions', 'styles', 'fileID']
 const VALID_CATEGORIES = ['上装', '下装', '外套', '连身装', '鞋子', '首饰', '配饰', '待分类']
@@ -12,26 +12,39 @@ function indexDocId(uid) {
 }
 
 /** pgdoc 下仅 .doc(id).set() / .get() 稳定可靠，where 与 _.inc 均不可用 */
-async function putDoc(id, data) {
+async function putDoc(collection, id, data) {
   try {
-    await db.collection(C.WARDROBE).doc(String(id)).set({ data })
+    await db.collection(collection).doc(String(id)).set({ data })
   } catch (e) {
-    await db.collection(C.WARDROBE).doc(String(id)).update({ data })
+    await db.collection(collection).doc(String(id)).update({ data })
   }
 }
 
-async function getIndex(uid) {
-  const idx = await getDocOrNull(C.WARDROBE, indexDocId(uid))
-  return Array.isArray(idx && idx.ids) ? idx.ids : []
+async function readIndex(uid) {
+  const idx = await getDocOrNull(C.WARDROBE, indexDocId(uid)).catch(() => null)
+  const u = await getUser(uid).catch(() => null)
+  const ids = new Set()
+  if (idx && Array.isArray(idx.ids)) idx.ids.forEach((x) => ids.add(String(x)))
+  if (u && Array.isArray(u.wardrobeIds)) u.wardrobeIds.forEach((x) => ids.add(String(x)))
+  return { ids: [...ids], hasWidx: Boolean(idx), hasUserIds: Boolean(u && Array.isArray(u.wardrobeIds)) }
 }
+
+/** 双写索引：wardrobe_items 内的 widx_ 文档 + users 主档 wardrobeIds，互为兜底 */
 async function saveIndex(uid, ids) {
-  await putDoc(indexDocId(uid), {
-    _id: indexDocId(uid),
-    uid,
-    ownerKey: userDocId(uid),
-    ids: [...new Set(ids)],
-    updatedAt: new Date().toISOString(),
+  const clean = [...new Set(ids)]
+  const now = new Date().toISOString()
+  await putDoc(C.WARDROBE, indexDocId(uid), {
+    _id: indexDocId(uid), uid, ownerKey: userDocId(uid), ids: clean, updatedAt: now,
   })
+  const u = await getUser(uid)
+  if (u) {
+    const userKey = String(u._id || userDocId(uid))
+    try {
+      await db.collection(C.USERS).doc(userKey).set({ data: { ...u, wardrobeIds: clean, updatedAt: now } })
+    } catch (e) {
+      await db.collection(C.USERS).doc(userKey).update({ data: { wardrobeIds: clean, updatedAt: now } })
+    }
+  }
 }
 
 async function assertOwn(uid, id) {
@@ -50,10 +63,13 @@ exports.main = wrap(async (event) => {
   const ownerKey = userDocId(uid)
 
   if (action === 'list') {
-    const ids = await getIndex(uid)
+    const { ids, hasWidx, hasUserIds } = await readIndex(uid)
     const docs = await Promise.all(ids.map((id) => getDocOrNull(C.WARDROBE, id).catch(() => null)))
     const items = docs.filter(Boolean).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-    return { items }
+    return {
+      items,
+      _diag: { widx: hasWidx, userIds: hasUserIds, indexed: ids.length, found: items.length },
+    }
   }
 
   if (action === 'create') {
@@ -76,8 +92,9 @@ exports.main = wrap(async (event) => {
       createdAt: now,
       updatedAt: now,
     }
-    await putDoc(_id, data)
-    await saveIndex(uid, [...(await getIndex(uid)), _id])
+    await putDoc(C.WARDROBE, _id, data)
+    const { ids } = await readIndex(uid)
+    await saveIndex(uid, [...ids, _id])
     return { item: data }
   }
 
@@ -87,14 +104,15 @@ exports.main = wrap(async (event) => {
     for (const k of EDITABLE) if (event[k] !== undefined) {
       patch[k] = k === 'category' && !VALID_CATEGORIES.includes(event[k]) ? doc.category || '待分类' : event[k]
     }
-    await putDoc(doc._id, { ...doc, ...patch, updatedAt: now })
+    await putDoc(C.WARDROBE, doc._id, { ...doc, ...patch, updatedAt: now })
     return { ok: true }
   }
 
   if (action === 'delete') {
     const doc = await assertOwn(uid, event.id)
     await db.collection(C.WARDROBE).doc(doc._id).remove()
-    await saveIndex(uid, (await getIndex(uid)).filter((id) => id !== doc._id))
+    const { ids } = await readIndex(uid)
+    await saveIndex(uid, ids.filter((id) => id !== doc._id))
     return { ok: true }
   }
 
