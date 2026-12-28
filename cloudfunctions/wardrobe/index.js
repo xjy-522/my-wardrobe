@@ -1,62 +1,34 @@
 const { wrap, requireUid, db, _, BizError, getDocOrNull, randomCode } = require('./_common/util')
-const { C, userDocId } = require('./_common/db')
+const { C, userDocId, getUser, updateUser } = require('./_common/db')
 
 const EDITABLE = ['name', 'category', 'subCategory', 'color', 'warmLevel', 'seasons', 'occasions', 'styles', 'fileID']
 const VALID_CATEGORIES = ['上装', '下装', '外套', '连身装', '鞋子', '首饰', '配饰', '待分类']
-const BATCH = 4
-const MAX_SLOTS = 64
 
 function itemDocId(uid) {
   return `w_${uid}_${Date.now().toString(36)}_${randomCode(6)}`
 }
-function slotId(uid, n) {
-  return `wi_${uid}_${String(n).padStart(4, '0')}`
-}
 
-/** 只做新文档定点写入；pgdoc 下 .set() 写新文档 + .doc(id).get() 点查已验证稳定 */
-async function putNewDoc(id, data) {
-  try {
-    await db.collection(C.WARDROBE).doc(String(id)).set({ data })
-  } catch (e) {
-    const rest = { ...data }
-    delete rest._id
-    await db.collection(C.WARDROBE).doc(String(id)).update({ data: rest })
+/**
+ * pgdoc 实测：where、_.inc、数组字段写入、对不存在文档的点查均不可靠或很慢；
+ * 已验证可靠的是「已存在文档的点查」与「标量字段更新」。
+ * 因此把单品 id 列表以 '|' 分隔的字符串存在用户主档（必然存在）的 wardrobeIds 标量字段中，
+ * 全程零 where、零数组、零 not-found 探测。
+ */
+async function getIds(uid) {
+  const u = await getUser(uid)
+  const raw = String((u && u.wardrobeIds) || '')
+  return raw ? raw.split('|').filter(Boolean) : []
+}
+async function saveIds(uid, ids) {
+  const raw = [...new Set(ids)].join('|')
+  const now = new Date().toISOString()
+  await updateUser(uid, { wardrobeIds: raw, updatedAt: now })
+  const u = await getUser(uid)
+  if (String((u && u.wardrobeIds) || '') !== raw) {
+    const key = String((u && u._id) || userDocId(uid))
+    await db.collection(C.USERS).doc(key).set({ data: { ...(u || {}), wardrobeIds: raw, updatedAt: now } })
   }
-}
-
-async function probeSlots(uid, start, count) {
-  const arr = Array.from({ length: count }, (_, i) => start + i)
-  return Promise.all(arr.map(async (n) => {
-    const d = await getDocOrNull(C.WARDROBE, slotId(uid, n)).catch(() => null)
-    return { n, doc: d }
-  }))
-}
-
-/** 逐个找第一个空槽位，写入单品指针；通常 1~3 次点查即可命中，避免大批量探测超时 */
-async function claimSlot(uid, itemId) {
-  for (let n = 0; n < MAX_SLOTS; n++) {
-    const existing = await getDocOrNull(C.WARDROBE, slotId(uid, n)).catch(() => null)
-    if (existing && existing.itemId) continue
-    const id = slotId(uid, n)
-    const now = new Date().toISOString()
-    await putNewDoc(id, { _id: id, uid, ownerKey: userDocId(uid), itemId, createdAt: now })
-    const check = await getDocOrNull(C.WARDROBE, id).catch(() => null)
-    if (check && check.itemId === itemId) return { n, ok: true }
-  }
-  return { n: -1, ok: false }
-}
-
-async function collectItemIds(uid) {
-  const ids = []
-  for (let start = 0; start < MAX_SLOTS; start += BATCH) {
-    const probes = await probeSlots(uid, start, BATCH)
-    let any = false
-    for (const p of probes) {
-      if (p.doc && p.doc.itemId) { ids.push(String(p.doc.itemId)); any = true }
-    }
-    if (!any) break
-  }
-  return ids
+  return raw
 }
 
 async function assertOwn(uid, id) {
@@ -67,7 +39,7 @@ async function assertOwn(uid, id) {
   return doc
 }
 
-/** 衣橱单品 CRUD；纯主键点查/定点写，绕开 pgdoc 的 where、_.inc 与数组字段更新限制 */
+/** 衣橱单品 CRUD：用户主档字符串索引 + 单品主键定点写读 */
 exports.main = wrap(async (event) => {
   const uid = await requireUid()
   const action = String(event.action || 'list')
@@ -75,13 +47,10 @@ exports.main = wrap(async (event) => {
   const ownerKey = userDocId(uid)
 
   if (action === 'list') {
-    const ids = await collectItemIds(uid)
+    const ids = await getIds(uid)
     const docs = await Promise.all(ids.map((id) => getDocOrNull(C.WARDROBE, id).catch(() => null)))
     const items = docs.filter(Boolean).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
-    return {
-      items,
-      _diag: { indexed: ids.length, found: items.length },
-    }
+    return { items, _diag: { indexed: ids.length, found: items.length } }
   }
 
   if (action === 'create') {
@@ -104,10 +73,12 @@ exports.main = wrap(async (event) => {
       createdAt: now,
       updatedAt: now,
     }
-    await putNewDoc(_id, data)
-    const slot = await claimSlot(uid, _id)
-    if (!slot.ok) throw new BizError('INTERNAL', '索引写入失败，请重试')
-    return { item: data, _slot: slot.n }
+    await db.collection(C.WARDROBE).doc(_id).set({ data })
+    const ids = await getIds(uid)
+    await saveIds(uid, [...ids, _id])
+    const check = await getIds(uid)
+    if (!check.includes(_id)) throw new BizError('INTERNAL', '单品索引写入失败，请重试')
+    return { item: data, _count: check.length }
   }
 
   if (action === 'update') {
@@ -123,15 +94,7 @@ exports.main = wrap(async (event) => {
   if (action === 'delete') {
     const doc = await assertOwn(uid, event.id)
     await db.collection(C.WARDROBE).doc(doc._id).remove()
-    for (let start = 0; start < MAX_SLOTS; start += BATCH) {
-      const probes = await probeSlots(uid, start, BATCH)
-      for (const p of probes) {
-        if (p.doc && p.doc.itemId === doc._id) {
-          await db.collection(C.WARDROBE).doc(slotId(uid, p.n)).remove()
-        }
-      }
-      if (!probes.some((p) => p.doc)) break
-    }
+    await saveIds(uid, (await getIds(uid)).filter((id) => id !== doc._id))
     return { ok: true }
   }
 
