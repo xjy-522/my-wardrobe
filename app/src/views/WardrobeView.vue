@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { callFn, errorMessage } from '../services/api'
-import { getTempFileURL, pickImages, uploadImage } from '../services/storage'
+import { clearImageCache, getTempFileURL, pickImages, uploadImage } from '../services/storage'
 import { classifyImage, ITEM_CATEGORIES } from '../services/classify'
 import { useSessionStore } from '../stores/session'
 import type { WardrobeItem } from '../types'
@@ -21,6 +21,7 @@ const categories = ['全部', ...ITEM_CATEGORIES]
 const active = ref('全部')
 const items = ref<WardrobeItem[]>([])
 const urlMap = ref<Record<string, string>>({})
+const urlErr = ref<Record<string, string>>({})
 const busy = ref(false)
 const err = ref('')
 
@@ -45,16 +46,33 @@ function isNew(it: WardrobeItem): boolean {
   return String(it.createdAt || '').slice(0, 10) === todayKey()
 }
 
-async function hydrateUrls() {
-  const pending = items.value.filter((it) => it.fileID && !urlMap.value[it.fileID])
+async function hydrateUrls(force = false) {
+  if (force) clearImageCache()
+  const pending = items.value.filter((it) => it.fileID && (force || (!urlMap.value[it.fileID] && !urlErr.value[it.fileID])))
   for (let i = 0; i < pending.length; i += 6) {
     await Promise.all(pending.slice(i, i + 6).map(async (it) => {
       try {
         const url = await getTempFileURL(it.fileID)
-        if (url) urlMap.value = { ...urlMap.value, [it.fileID]: url }
-      } catch { /* 单张链接失败不阻塞列表 */ }
+        if (url) {
+          urlMap.value = { ...urlMap.value, [it.fileID]: url }
+          const next = { ...urlErr.value }
+          delete next[it.fileID]
+          urlErr.value = next
+        }
+      } catch (e) {
+        urlErr.value = { ...urlErr.value, [it.fileID]: String((e as any)?.message || e || '加载失败') }
+      }
     }))
   }
+}
+
+function onImgError(fileID: string) {
+  if (!fileID) return
+  clearImageCache(fileID)
+  const next = { ...urlMap.value }
+  delete next[fileID]
+  urlMap.value = next
+  urlErr.value = { ...urlErr.value, [fileID]: '图片资源不可访问，点「重试图片」重新获取' }
 }
 
 async function load() {
@@ -168,14 +186,18 @@ async function deletePreviewItem() {
       <button v-for="c in categories" :key="c" class="btn mini" :class="{ sec: active !== c }" @click="active = c">{{ c }}</button>
     </div>
     <div v-if="err" class="error">{{ err }}</div>
+    <div v-if="Object.keys(urlErr).length" class="error" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+      <span style="flex:1; font-size:12px">{{ Object.keys(urlErr).length }} 张图片加载失败 · {{ Object.values(urlErr)[0] }}</span>
+      <button class="btn mini" @click="hydrateUrls(true)">重试图片</button>
+    </div>
 
     <div v-if="!filtered.length" class="empty">还没有单品，点「相册多选」一次录入多件，上传时会自动分类</div>
 
     <div v-else class="wardrobe-grid">
       <div v-for="it in filtered" :key="it._id" class="wardrobe-card" @click="previewItem = it">
         <div class="wardrobe-photo">
-          <img v-if="urlMap[it.fileID]" :src="urlMap[it.fileID]" :alt="it.name" loading="lazy" />
-          <span v-else class="wardrobe-ph">图</span>
+          <img v-if="urlMap[it.fileID]" :src="urlMap[it.fileID]" :alt="it.name" loading="lazy" @error="onImgError(it.fileID)" />
+          <span v-else class="wardrobe-ph">{{ urlErr[it.fileID] ? '图片缺失' : '加载中' }}</span>
           <span class="wardrobe-badge">{{ it.category || '待分类' }}</span>
           <span v-if="isNew(it)" class="wardrobe-new">NEW</span>
         </div>
@@ -218,24 +240,33 @@ async function deletePreviewItem() {
       </div>
     </div>
 
-    <!-- 单品大图预览与分类校对 -->
-    <div v-if="previewItem" class="mw-modal" @click.self="previewItem = null">
-      <div class="mw-sheet">
-        <div class="row" style="margin-bottom: 10px">
-          <b style="font-size: 16px; flex: 1">{{ previewItem.name }}</b>
-          <button class="btn sec mini" :disabled="previewBusy" @click="previewItem = null">关闭</button>
+    <!-- 单品大图预览与分类校对（居中卡片） -->
+    <div v-if="previewItem" class="mw-modal center" @click.self="previewItem = null">
+      <div class="mw-sheet item-card">
+        <div class="item-card-head">
+          <div style="flex:1; min-width:0">
+            <div class="tiny">单品详情</div>
+            <b style="font-size:16px; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">{{ previewItem.name }}</b>
+          </div>
+          <button class="item-card-close" :disabled="previewBusy" @click="previewItem = null" aria-label="关闭">×</button>
         </div>
         <div class="preview-photo">
-          <img v-if="urlMap[previewItem.fileID]" :src="urlMap[previewItem.fileID]" :alt="previewItem.name" />
-          <span v-else>图片加载中</span>
+          <img v-if="urlMap[previewItem.fileID]" :src="urlMap[previewItem.fileID]" :alt="previewItem.name" @error="onImgError(previewItem.fileID)" />
+          <span v-else>{{ urlErr[previewItem.fileID] ? '图片加载失败' : '图片加载中…' }}</span>
         </div>
-        <div class="tiny" style="margin: 10px 0">分类校对（自动分类可手动修正）</div>
+        <div class="item-card-meta">
+          <span>{{ previewItem.category || '待分类' }}</span>
+          <span>{{ previewItem.color || '颜色待校对' }}</span>
+          <span>穿着 {{ previewItem.wearCount || 0 }} 次</span>
+        </div>
+        <div class="tiny" style="margin: 12px 0 8px">分类校对（自动分类可手动修正）</div>
         <div class="row" style="flex-wrap: wrap; gap: 6px; margin-bottom: 14px">
           <button v-for="c in ITEM_CATEGORIES" :key="c" class="btn mini" :class="{ sec: previewItem.category !== c }" :disabled="previewBusy" @click="savePreviewCategory(c)">
             {{ c }}
           </button>
         </div>
         <div class="row">
+          <button v-if="urlErr[previewItem.fileID]" class="btn mini" @click="hydrateUrls(true)">重试图片</button>
           <button class="btn sec grow" :disabled="previewBusy" @click="deletePreviewItem">删除单品</button>
         </div>
       </div>

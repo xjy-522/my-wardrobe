@@ -18,8 +18,9 @@ function composeLooks(items, weather, occasion, profile) {
     throw new BizError('INVALID_PARAM', '衣橱还缺少核心品类（上装/下装/鞋子），请先上传真实单品')
   }
   const pick = (arr, i) => arr[i % arr.length]
+  const tagsOf = (v) => Array.isArray(v) ? v : String(v || '').split('|').filter(Boolean)
   const byWarm = (arr) => arr.slice().sort((a, b) => Math.abs((a.warmLevel || 2) - warmTarget) - Math.abs((b.warmLevel || 2) - warmTarget))
-  const byOccasion = (arr) => arr.slice().sort((a, b) => Number((b.occasions || []).includes(occasion)) - Number((a.occasions || []).includes(occasion)))
+  const byOccasion = (arr) => arr.slice().sort((a, b) => Number(tagsOf(b.occasions).includes(occasion)) - Number(tagsOf(a.occasions).includes(occasion)))
   const strategies = [
     { key: 'A', strategy: '偏好优先' },
     { key: 'B', strategy: '天气最优' },
@@ -43,7 +44,7 @@ function composeLooks(items, weather, occasion, profile) {
       highlight: '全部单品来自你的真实衣橱，核心单品本套内不重复',
       items: chosen.map((x) => ({
         id: x._id, name: x.name, category: x.category, color: x.color, fileID: x.fileID,
-        reason: `适配${occasion}与当日天气，风格标签 ${(x.styles || []).join('/') || '待补充'}`,
+        reason: `适配${occasion}与当日天气，风格标签 ${tagsOf(x.styles).join('/') || '待补充'}`,
       })),
       tryonStatus: 'processing',
       fallbackFlatLay: chosen.map((x) => x.fileID).filter(Boolean),

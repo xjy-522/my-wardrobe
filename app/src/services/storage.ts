@@ -48,10 +48,53 @@ export async function uploadImage(uid: string, file: File, dir: 'photos' | 'case
   return fileID
 }
 
+const blobUrlCache = new Map<string, string>()
+
+function errText(e: unknown): string {
+  const m = (e as any)?.message || e
+  return String(m || '未知错误')
+}
+
+/** 清除某张图片的本地缓存，用于加载失败后的重试 */
+export function clearImageCache(fileID?: string): void {
+  if (!fileID) {
+    for (const url of blobUrlCache.values()) URL.revokeObjectURL(url)
+    blobUrlCache.clear()
+    return
+  }
+  const old = blobUrlCache.get(fileID)
+  if (old) URL.revokeObjectURL(old)
+  blobUrlCache.delete(fileID)
+}
+
+async function downloadBlobUrl(fileID: string): Promise<string> {
+  const cached = blobUrlCache.get(fileID)
+  if (cached) return cached
+  // 带登录态直接下载对象，绕开签名 URL 的 RLS / 域名 / 过期限制
+  const { data, error } = await cloudApp.storage.from(BUCKET).download(fileID)
+  if (error || !data) throw new Error(String((error as any)?.message || error || '未返回文件'))
+  const blob = data instanceof Blob ? data : new Blob([data as any])
+  if (!blob.size) throw new Error('文件内容为空')
+  const url = URL.createObjectURL(blob)
+  blobUrlCache.set(fileID, url)
+  return url
+}
+
 export async function getTempFileURL(fileID: string): Promise<string> {
-  const { data, error } = await cloudApp.storage.from(BUCKET).createSignedUrl(fileID, 3600)
-  if (error || !data) throw new Error(`获取图片链接失败：${String((error as any)?.message || error || '未知错误')}`)
-  return String((data as any).fullSignedURL || (data as any).signedURL || (typeof data === 'string' ? data : ''))
+  if (!fileID) throw new Error('缺少图片标识')
+  try {
+    return await downloadBlobUrl(fileID)
+  } catch (downloadErr) {
+    // 兜底：部分环境仅放行签名下载链接
+    try {
+      const { data, error } = await cloudApp.storage.from(BUCKET).createSignedUrl(fileID, 3600)
+      const signed = String((data as any)?.fullSignedURL || (data as any)?.signedURL || (typeof data === 'string' ? data : ''))
+      if (!error && signed && /^https?:\/\//i.test(signed)) return signed
+      throw new Error(String((error as any)?.message || error || '未返回签名链接'))
+    } catch (signErr) {
+      throw new Error(`图片加载失败（下载：${errText(downloadErr)}；签名：${errText(signErr)}）`)
+    }
+  }
 }
 
 /** 保存到本地相册：App 走原生插件，H5 走下载；本期不接系统分享面板 */

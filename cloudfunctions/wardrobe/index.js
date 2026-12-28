@@ -66,18 +66,30 @@ exports.main = wrap(async (event) => {
       subCategory: String(event.subCategory || ''),
       color: String(event.color || ''),
       warmLevel: Number(event.warmLevel || 2),
-      seasons: Array.isArray(event.seasons) ? event.seasons : [],
-      occasions: Array.isArray(event.occasions) ? event.occasions : [],
-      styles: Array.isArray(event.styles) ? event.styles : [],
+      seasons: Array.isArray(event.seasons) ? event.seasons.join('|') : String(event.seasons || ''),
+      occasions: Array.isArray(event.occasions) ? event.occasions.join('|') : String(event.occasions || ''),
+      styles: Array.isArray(event.styles) ? event.styles.join('|') : String(event.styles || ''),
       fileID: String(event.fileID || ''),
       wearCount: 0,
       createdAt: now,
       updatedAt: now,
     }
-    await db.collection(C.WARDROBE).doc(_id).set({ data })
-    const check = await getDocOrNull(C.WARDROBE, _id).catch(() => null)
+    // 全标量字段写入（pgdoc 对数组字段写入不可靠）；把底层异常与回读结果直接回显，避免盲排
+    let setErr = ''
+    try {
+      await db.collection(C.WARDROBE).doc(_id).set({ data })
+    } catch (e) {
+      setErr = String((e && e.message) || e)
+    }
+    if (setErr) throw new BizError('INTERNAL', '单品写入失败：' + setErr)
+    const check = await getDocOrNull(C.WARDROBE, _id).catch((e) => ({ __err: String((e && e.message) || e) }))
     if (!check || check.name !== data.name) {
-      throw new BizError('INTERNAL', '单品写入校验失败，请重试')
+      throw new BizError('INTERNAL', '单品写入校验失败：' + JSON.stringify({
+        id: _id,
+        reason: !check ? 'READ_NULL' : check.__err ? ('READ_ERR:' + check.__err) : 'FIELD_MISMATCH',
+        keys: check && !check.__err ? Object.keys(check) : [],
+        gotName: check && check.name,
+      }))
     }
     return { item: data, _index: next }
   }
@@ -86,7 +98,10 @@ exports.main = wrap(async (event) => {
     const doc = await assertOwn(uid, event.id)
     const patch = {}
     for (const k of EDITABLE) if (event[k] !== undefined) {
-      patch[k] = k === 'category' && !VALID_CATEGORIES.includes(event[k]) ? doc.category || '待分类' : event[k]
+      if (k === 'category' && !VALID_CATEGORIES.includes(event[k])) patch[k] = doc.category || '待分类'
+      else if (k === 'seasons' || k === 'occasions' || k === 'styles') {
+        patch[k] = Array.isArray(event[k]) ? event[k].join('|') : String(event[k] || '')
+      } else patch[k] = event[k]
     }
     await db.collection(C.WARDROBE).doc(doc._id).update({ data: { ...patch, updatedAt: now } })
     return { ok: true }
