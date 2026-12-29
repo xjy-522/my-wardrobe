@@ -25,6 +25,14 @@ const urlErr = ref<Record<string, string>>({})
 const fallbackTried = new Set<string>()
 const busy = ref(false)
 const err = ref('')
+const notice = ref('')
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+
+function showNotice(text: string) {
+  notice.value = text
+  if (noticeTimer) clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => { notice.value = '' }, 4000)
+}
 
 // 上传预览与自动分类
 const drafts = ref<Draft[]>([])
@@ -148,6 +156,7 @@ async function onConfirmUpload() {
   if (!drafts.value.length || uploading.value) return
   err.value = ''
   uploading.value = true
+  err.value = ''
   try {
     const list = [...drafts.value]
     for (let i = 0; i < list.length; i++) {
@@ -162,9 +171,16 @@ async function onConfirmUpload() {
         warmLevel: 2, seasons: [], occasions: [], styles: [],
       })
     }
-    closePicker()
+    // 必须在 uploading 复位后再关闭，否则 closePicker 的忙碌保护会直接 return
+    uploading.value = false
+    clearDrafts()
+    showPicker.value = false
+    progress.value = ''
     await load()
-  } catch (e) { err.value = errorMessage(e) } finally {
+    showNotice(`已成功上传 ${list.length} 件，衣橱卡片已更新`)
+  } catch (e) {
+    err.value = errorMessage(e)
+  } finally {
     uploading.value = false
     progress.value = ''
   }
@@ -178,6 +194,7 @@ async function savePreviewCategory(cat: string) {
     await callFn('wardrobe', { action: 'update', itemId: it._id, category: cat })
     await load()
     previewItem.value = items.value.find((x) => x._id === it._id) || { ...it, category: cat }
+    showNotice(`分类已更新为「${cat}」`)
   } catch (e) { err.value = errorMessage(e) } finally { previewBusy.value = false }
 }
 
@@ -189,6 +206,7 @@ async function deletePreviewItem() {
     await callFn('wardrobe', { action: 'delete', itemId: it._id })
     previewItem.value = null
     await load()
+    showNotice('单品已删除')
   } catch (e) { err.value = errorMessage(e) } finally { previewBusy.value = false }
 }
 </script>
@@ -202,6 +220,7 @@ async function deletePreviewItem() {
     <div class="row" style="flex-wrap: wrap; gap: 6px; margin-bottom: 14px">
       <button v-for="c in categories" :key="c" class="btn mini" :class="{ sec: active !== c }" @click="active = c">{{ c }}</button>
     </div>
+    <div v-if="notice" class="notice">✓ {{ notice }}</div>
     <div v-if="err" class="error">{{ err }}</div>
     <div v-if="Object.keys(urlErr).length" class="error" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
       <span style="flex:1; font-size:12px">{{ Object.keys(urlErr).length }} 张图片加载失败 · {{ Object.values(urlErr)[0] }}</span>

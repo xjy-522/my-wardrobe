@@ -74,6 +74,10 @@ button { cursor: pointer; }
   font-size: 12px; color: #6b553f; margin-bottom: 12px;
 }
 .error { color: var(--danger); font-size: 12px; margin-top: 6px; }
+.notice {
+  background: var(--sage); border: 1px solid #c6d8c6; color: #3e5a43;
+  border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 12px;
+}
 .tabs {
   display: flex; gap: 8px; border-bottom: 1px solid var(--line);
   padding: 10px 16px; background: var(--surface); position: sticky; top: 52px; z-index: 15;
