@@ -1,5 +1,5 @@
-const { wrap, requireUid, db, _, BizError, todayBeijing, dateKey } = require('./_common/util')
-const { C, getUser, updateUser, ensureUserWithWelcome } = require('./_common/db')
+const { wrap, requireUid, db, BizError, todayBeijing, dateKey } = require('./_common/util')
+const { C, updateUser, ensureUserWithWelcome, scanItemsParallel } = require('./_common/db')
 const vton = require('./_common/vton')
 const { getWeather } = require('./_common/weather')
 
@@ -67,61 +67,51 @@ exports.main = wrap(async (event) => {
   const extraCredits = user.extraCredits || 0
   if (freeRemain + extraCredits < 3) throw new BizError('QUOTA_EXHAUSTED', '今日合成次数已用完，可用积分兑换更多次数')
 
-  const items = (await db.collection(C.WARDROBE).where({ uid }).limit(500).get()).data || []
-  const weather = await getWeather(city)
-  const profileDoc = await db.collection(C.PROFILES).where({ uid }).limit(1).get()
-  const looks = composeLooks(items, weather, occasion, profileDoc.data && profileDoc.data[0])
+  // 与 wardrobe 共用主键 w_<uid>_0000... 并发点查，规避 pgdoc where 不可靠并压缩耗时
+  const items = await scanItemsParallel(uid)
+  const weather = await getWeather(city, 3000)
+  const looks = composeLooks(items, weather, occasion, null)
 
-  // 扣 3 次：优先免费额度，再扣兑换额度
-  const useFree = Math.min(freeRemain, 3)
-  const useExtra = 3 - useFree
-  await updateUser(uid, {
-    freeDate: today,
-    freeUsed: (user.freeDate === today ? (user.freeUsed || 0) : 0) + useFree,
-    extraCredits: Math.max(0, Number(user.extraCredits || 0) - useExtra),
-    updatedAt: now,
-  })
-
-  // 第三方合成：失败降级为平铺拼图，并退还失败套数对应的次数（第三方失败不扣次数）
-  let charged = 3
-  for (const look of looks) {
-    const res = await vton.submit({ uid, lookKey: look.key, personFileID: user.fullPhotoFileID, items: look.items })
+  // 3 套并发提交第三方合成（单次 fetch 有超时上限），避免串行累计超过云函数 30s 时限
+  const results = await Promise.all(looks.map((look) =>
+    vton.submit({ uid, lookKey: look.key, personFileID: user.fullPhotoFileID, items: look.items }),
+  ))
+  let charged = 0
+  const jobLogs = []
+  looks.forEach((look, i) => {
+    const res = results[i]
     if (res.status === 'ready' && res.fileID) {
+      charged++
       look.tryonStatus = 'ready'
       look.tryonFileID = res.fileID
-      await db.collection(C.VTON_JOBS).add({
+      jobLogs.push({
         data: { uid, provider: res.provider, jobId: res.jobId || '', outputFileID: res.fileID, status: 'ready', ms: res.ms || 0, createdAt: now },
       })
     } else {
       look.tryonStatus = 'fallback'
       look.errorCode = res.errorCode || 'VTON_UNAVAILABLE'
-      charged -= 1
-      await db.collection(C.VTON_JOBS).add({
+      jobLogs.push({
         data: { uid, provider: res.provider, status: 'fallback', errorCode: look.errorCode, ms: res.ms || 0, createdAt: now },
       })
     }
-  }
-  if (charged < 3) {
-    // 退还失败部分：按免费优先回补，再补回兑换额度
-    const refundFree = Math.min(useFree, 3 - charged)
-    const refundExtra = (3 - charged) - refundFree
-    const after = await getUser(uid)
-    await updateUser(uid, {
-      freeUsed: Math.max(0, Number(after && after.freeUsed || 0) - refundFree),
-      extraCredits: Number(after && after.extraCredits || 0) + refundExtra,
-    })
-  }
+  })
 
-  await db.collection(C.USAGE).add({
-    data: { uid, action: 'generateLooks', charged, city, occasion, createdAt: now },
-  })
-  await db.collection(C.LOOKS).doc(key).set({
-    data: { _id: key, uid, date: today, city, occasion, weather, looks, favorites: [], woreKey: '', createdAt: now },
-  })
-  const after = await getUser(uid)
+  // 先合成后扣费：第三方失败或函数超时都不会误扣免费次数
+  const useFree = Math.min(freeRemain, charged)
+  const useExtra = charged - useFree
+  const freeUsedNow = (user.freeDate === today ? (user.freeUsed || 0) : 0) + useFree
+  const extraNow = Math.max(0, Number(user.extraCredits || 0) - useExtra)
+  await Promise.all([
+    charged ? updateUser(uid, { freeDate: today, freeUsed: freeUsedNow, extraCredits: extraNow, updatedAt: now }) : Promise.resolve(),
+    ...jobLogs.map((log) => db.collection(C.VTON_JOBS).add({ data: log.data })),
+    db.collection(C.USAGE).add({ data: { uid, action: 'generateLooks', charged, city, occasion, createdAt: now } }),
+    db.collection(C.LOOKS).doc(key).set({
+      data: { _id: key, uid, date: today, city, occasion, weather, looks, favorites: [], woreKey: '', createdAt: now },
+    }),
+  ])
   return {
     date: today,
-    freeRemain: Math.max(0, 3 - (after.freeDate === today ? (after.freeUsed || 0) : 0)),
+    freeRemain: Math.max(0, 3 - freeUsedNow),
     looks,
   }
 })

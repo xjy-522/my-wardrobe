@@ -19,10 +19,12 @@ async function submit(payload) {
   const apiKey = String(process.env.VTON_API_KEY || '')
   if (!endpoint || !apiKey) return { provider: PROVIDER, status: 'fallback', errorCode: 'NOT_CONFIGURED', ms: 0 }
   try {
+    const timeoutMs = Number(process.env.VTON_TIMEOUT_MS || 8000)
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(timeoutMs),
     })
     if (!res.ok) return { provider: PROVIDER, status: 'fallback', errorCode: 'UPSTREAM_' + res.status, ms: Date.now() - started }
     const data = await res.json()
@@ -49,6 +51,7 @@ async function deleteByUser(uid) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({ uid }),
+      signal: AbortSignal.timeout(5000),
     })
     return { deleted: res.ok }
   } catch {

@@ -67,15 +67,15 @@ function buildResult(city, low, high, phenomenon, source, extra = {}) {
 }
 
 /** 和风天气（国内合规，环境变量 QWEATHER_KEY 配置后启用） */
-async function fromQWeather(city, key) {
+async function fromQWeather(city, key, timeoutMs = 10000) {
   const geoUrl = `https://geoapi.qweather.com/v2/city/lookup?location=${encodeURIComponent(city)}&adm=CN&number=1&key=${encodeURIComponent(key)}`
-  const geoRes = await fetch(geoUrl, { signal: AbortSignal.timeout(10000) })
+  const geoRes = await fetch(geoUrl, { signal: AbortSignal.timeout(timeoutMs) })
   const geo = await geoRes.json()
   const loc = geo && geo.location && geo.location[0]
   if (!loc || !loc.id) throw new Error('QWEATHER_GEO_NOT_FOUND')
 
   const wxUrl = `https://devapi.qweather.com/v7/weather/3d?location=${encodeURIComponent(loc.id)}&key=${encodeURIComponent(key)}`
-  const wxRes = await fetch(wxUrl, { signal: AbortSignal.timeout(10000) })
+  const wxRes = await fetch(wxUrl, { signal: AbortSignal.timeout(timeoutMs) })
   const wx = await wxRes.json()
   const today = wx && wx.daily && wx.daily[0]
   if (!today || !today.tempMin) throw new Error('QWEATHER_WX_EMPTY')
@@ -83,14 +83,14 @@ async function fromQWeather(city, key) {
 }
 
 /** Open-Meteo 免 Key 实时预报 + 内置城市坐标 */
-async function fromOpenMeteo(city) {
+async function fromOpenMeteo(city, timeoutMs = 10000) {
   const coord = CITIES[city]
   if (!coord) throw new Error('CITY_NOT_IN_COORD_TABLE')
   const [lat, lon] = coord
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,weather_code' +
     '&timezone=Asia%2FShanghai&forecast_days=1'
-  const res = await fetch(url, { signal: AbortSignal.timeout(10000) })
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
   if (!res.ok) throw new Error('OPEN_METEO_HTTP_' + res.status)
   const j = await res.json()
   const d = j && j.daily
@@ -102,12 +102,12 @@ async function fromOpenMeteo(city) {
   })
 }
 
-async function getWeather(rawCity) {
+async function getWeather(rawCity, timeoutMs = 10000) {
   const city = normalizeCity(rawCity)
   const key = String(process.env.QWEATHER_KEY || '').trim()
   try {
-    if (key) return await fromQWeather(city, key)
-    return await fromOpenMeteo(city)
+    if (key) return await fromQWeather(city, key, timeoutMs)
+    return await fromOpenMeteo(city, timeoutMs)
   } catch (e) {
     console.warn('[weather] 实时天气获取失败，回退示例：', e && e.message)
     return buildResult(city, 12, 18, '小雨', 'sample', { degraded: true })

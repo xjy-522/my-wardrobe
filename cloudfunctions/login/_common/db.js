@@ -105,6 +105,32 @@ async function addPoints(uid, delta, title, status = '已到账') {
   return next
 }
 
+/** 单品主键：与 wardrobe 函数保持一致 w_<uid>_0000... */
+function itemId(uid, n) { return `w_${uid}_${String(n).padStart(4, '0')}` }
+
+/**
+ * 并发批量点查单品（供 generateLooks 等读多场景使用）：
+ * 避开 pgdoc where 对数字字符串 uid 不可靠的问题，同时把串行 RTT 降为按批并发。
+ */
+async function scanItemsParallel(uid, maxItems = 120, batchSize = 16) {
+  const docs = []
+  for (let start = 0; start < maxItems; start += batchSize) {
+    const nums = Array.from({ length: Math.min(batchSize, maxItems - start) }, (_, k) => start + k)
+    const rows = await Promise.all(nums.map(async (n) => {
+      const id = itemId(uid, n)
+      const d = await getDocOrNull(C.WARDROBE, id).catch(() => null)
+      return { id, d }
+    }))
+    let hitEmpty = false
+    for (const { id, d } of rows) {
+      if (!d) { hitEmpty = true; break }
+      if (d.category !== '已删除') docs.push({ ...d, _id: id })
+    }
+    if (hitEmpty) break
+  }
+  return docs
+}
+
 function publicUser(u) {
   const today = todayBeijing()
   const rawId = String(u._id || '')
@@ -124,4 +150,4 @@ function publicUser(u) {
   }
 }
 
-module.exports = { C, userDocId, getUser, updateUser, ensureUser, ensureUserWithWelcome, addPoints, addLedger, publicUser }
+module.exports = { C, userDocId, getUser, updateUser, ensureUser, ensureUserWithWelcome, addPoints, addLedger, itemId, scanItemsParallel, publicUser }

@@ -17,6 +17,7 @@ const MESSAGE: Record<string, string> = {
   INVALID_INVITE: '邀请码无效或已过期',
   VTON_UNAVAILABLE: 'AI 合成服务暂时繁忙，已为你展示平铺拼图',
   INVALID_PARAM: '填写的信息有误，请检查后重试',
+  FUNCTIONS_TIME_LIMIT_EXCEEDED: '生成耗时超时，请稍后重试（未扣次数）',
 }
 
 /** 所有业务写入与敏感读取统一走云函数，前端不直接写积分/流水/用户集合 */
