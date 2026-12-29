@@ -30,14 +30,14 @@ async function checkIn() {
 
     <div class="card apricot row" style="align-items: flex-start">
       <div class="grow">
-        <div class="label">可用积分</div>
+        <div class="points-title">
+          <span class="label">可用积分</span>
+          <button class="btn sec mini" @click="router.push('/points/ledger')">明细 ›</button>
+        </div>
         <div style="font-size: 34px; font-weight: 600; line-height: 1.3">{{ session.points }}</div>
         <div class="tiny">长期有效，不过期；仅账号注销清零</div>
       </div>
-      <div class="points-entries">
-        <button class="btn sec mini" @click="router.push('/points/ledger')">明细 ›</button>
-        <button class="btn sec mini" @click="router.push('/points/rules')">规则 ›</button>
-      </div>
+      <button class="btn sec mini" @click="router.push('/points/rules')">规则 ›</button>
     </div>
 
     <div class="card">
