@@ -24,7 +24,7 @@ async function doLogout() {
 
 <template>
   <div class="page">
-    <div class="topbar" style="margin: -16px -16px 16px"><span class="tt">我的</span></div>
+    <div class="topbar" style="margin: -16px -14px 16px"><span class="tt">我的</span></div>
     <div class="card row">
       <div class="avatar" style="width: 44px; height: 44px; border-radius: 999px; background: var(--soft); display: flex; align-items: center; justify-content: center">L</div>
       <div class="grow" style="margin-left: 8px"><b style="font-size: 15px">我的账号</b><div class="tiny">{{ session.phone }}</div></div>

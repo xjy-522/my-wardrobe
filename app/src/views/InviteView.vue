@@ -41,7 +41,7 @@ async function savePoster() {
 
 <template>
   <div class="page">
-    <div class="topbar" style="margin: -16px -16px 16px"><span class="tt">邀请好友</span></div>
+    <div class="topbar" style="margin: -16px -14px 16px"><span class="tt">邀请好友</span></div>
     <div class="card apricot" style="text-align: center; padding: 22px 16px">
       <div style="font-size: 18px; font-weight: 600">邀请 1 位好友，你得 50 积分</div>
       <div class="sub" style="margin-top: 6px">好友注册即得 100 积分（仅一级邀请）</div>

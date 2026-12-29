@@ -94,7 +94,7 @@ async function onSubmit() {
 
 <template>
   <div class="page" style="padding-top: 8px">
-    <div class="topbar" style="margin: -16px -16px 16px; padding-left: 16px">
+    <div class="topbar" style="margin: -16px -14px 16px; padding-left: 16px">
       <span class="tt">注册 / 登录</span>
     </div>
     <div v-if="inviteCode" class="notice">来自好友的邀请，注册后你得 100 积分、好友得 50 积分</div>

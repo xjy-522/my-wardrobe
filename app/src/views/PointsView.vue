@@ -36,7 +36,7 @@ async function checkIn() {
 
 <template>
   <div class="page">
-    <div class="topbar" style="margin: -16px -16px 16px"><span class="tt">我的积分</span></div>
+    <div class="topbar" style="margin: -16px -14px 16px"><span class="tt">我的积分</span></div>
     <div class="card apricot">
       <div class="label">可用积分</div>
       <div style="font-size: 34px; font-weight: 600; line-height: 1.3">{{ session.points }}</div>

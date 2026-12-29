@@ -70,7 +70,7 @@ async function onPickItems() {
 
 <template>
   <div class="page">
-    <div class="topbar" style="margin: -16px -16px 16px"><span class="tt">建立我的衣橱</span></div>
+    <div class="topbar" style="margin: -16px -14px 16px"><span class="tt">建立我的衣橱</span></div>
     <h2 class="sec-title">4 步，让 3 套穿搭更像你</h2>
     <div class="sub" style="margin-bottom: 14px">每一步都可以稍后再说，随时回来补录</div>
     <div class="card">
