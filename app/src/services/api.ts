@@ -54,7 +54,9 @@ export async function callFn<T = any>(name: string, data: Record<string, unknown
   const result = res?.result
   if (!result || result.ok !== true) {
     const code = String(result?.code || 'UNKNOWN')
-    throw new ApiError(code, MESSAGE[code] || result?.message || '操作失败，请重试')
+    // 优先展示云函数返回的原始 message（含诊断字段），便于定位；仅无 message 时用本地兜底文案
+    const detail = result?.message ? String(result.message) : (MESSAGE[code] || '操作失败，请重试')
+    throw new ApiError(code, detail)
   }
   return result.data as T
 }
