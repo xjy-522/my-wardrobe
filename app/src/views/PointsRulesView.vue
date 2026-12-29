@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
-
-const router = useRouter()
+import BackHeader from '../components/BackHeader.vue'
 
 const tiers = [
   { days: '满 7 天', bonus: '+10', total: '12' },
@@ -14,10 +12,7 @@ const tiers = [
 
 <template>
   <div class="page">
-    <div class="topbar" style="margin: -16px -14px 16px">
-      <button @click="router.back()">‹ 返回</button>
-      <span class="tt">积分规则</span>
-    </div>
+    <BackHeader title="积分规则" fallback="/points" />
 
     <div class="card apricot">
       <div class="label">积分说明</div>

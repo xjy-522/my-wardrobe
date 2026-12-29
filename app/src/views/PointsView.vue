@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { callFn, errorMessage } from '../services/api'
 import { useSessionStore } from '../stores/session'
+import BackHeader from '../components/BackHeader.vue'
 
 const router = useRouter()
 const session = useSessionStore()
@@ -26,7 +27,7 @@ async function checkIn() {
 
 <template>
   <div class="page">
-    <div class="topbar" style="margin: -16px -14px 16px"><span class="tt">我的积分</span></div>
+    <BackHeader title="我的积分" fallback="/profile" />
 
     <div class="card apricot row" style="align-items: flex-start">
       <div class="grow">

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { callFn, errorMessage } from '../services/api'
 import { useSessionStore } from '../stores/session'
+import BackHeader from '../components/BackHeader.vue'
 
 type LedgerRow = { _id: string; title: string; delta: number; status: string; createdAt: string }
 
@@ -60,10 +61,7 @@ onMounted(load)
 
 <template>
   <div class="page">
-    <div class="topbar" style="margin: -16px -14px 16px">
-      <button @click="router.back()">‹ 返回</button>
-      <span class="tt">积分明细</span>
-    </div>
+    <BackHeader title="积分明细" fallback="/points" />
 
     <div class="card apricot">
       <div class="row" style="align-items: flex-end; justify-content: space-between">

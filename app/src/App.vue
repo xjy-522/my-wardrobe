@@ -5,13 +5,14 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 
-const showTabbar = computed(() => !['/launch', '/auth'].includes(route.path))
 const nav = [
   { path: '/today', label: '今日搭配' },
   { path: '/wardrobe', label: '衣橱' },
   { path: '/preference', label: '偏好' },
   { path: '/profile', label: '我的' },
 ]
+// 仅 4 个主 Tab 显示底部导航；所有二级详情页隐藏，避免误跳「今日搭配」
+const showTabbar = computed(() => nav.some((item) => item.path === route.path))
 const activeIndex = computed(() => {
   const i = nav.findIndex((item) => route.path === item.path || route.path.startsWith(item.path + '/'))
   return i < 0 ? 0 : i
@@ -19,7 +20,9 @@ const activeIndex = computed(() => {
 </script>
 
 <template>
-  <router-view />
+  <div :class="{ 'detail-shell': !showTabbar && !['/launch', '/auth'].includes(route.path) }">
+    <router-view />
+  </div>
   <nav v-if="showTabbar" class="tabbar" :style="{ '--active': activeIndex, '--tab-count': nav.length }">
     <div class="tabbar-inner">
       <div class="spotlight" aria-hidden="true">

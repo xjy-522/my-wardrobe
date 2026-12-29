@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { callFn, errorMessage } from '../services/api'
 import { useSessionStore } from '../stores/session'
+import BackHeader from '../components/BackHeader.vue'
 
 const router = useRouter()
 const session = useSessionStore()
@@ -26,7 +27,7 @@ async function redeem(kind: 'pack' | 'hd', cost: number) {
 
 <template>
   <div class="page">
-    <div class="topbar" style="margin: -16px -14px 16px"><span class="tt">积分兑换</span></div>
+    <BackHeader title="积分兑换" fallback="/points" />
     <div class="card soft">可用积分 <b>{{ session.points }}</b> · 兑换所得次数长期有效</div>
     <div class="card row">
       <div class="grow"><b style="font-size: 14px">额外 3 次 AI 合成</b><div class="tiny">30 积分 · 1 次 = 1 套效果图</div></div>

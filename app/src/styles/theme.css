@@ -29,6 +29,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 
 .page { width: 100%; max-width: 430px; margin: 0 auto; padding: 16px 14px calc(98px + var(--safe-bottom)); }
+.detail-shell .page { padding-bottom: calc(24px + var(--safe-bottom)); }
 .topbar {
   display: flex; align-items: center; gap: 10px;
   padding: calc(10px + var(--safe-top)) 16px 10px;
@@ -38,6 +39,8 @@ button { cursor: pointer; }
 }
 .topbar .tt { flex: 1; font-size: 15px; font-weight: 600; }
 .topbar button { border: 0; background: none; padding: 4px 6px; color: var(--accent); }
+.detail-topbar .back-btn { display: flex; align-items: center; justify-content: center; margin-left: -6px; padding: 4px; }
+.detail-topbar .back-btn svg { width: 22px; height: 22px; display: block; }
 .card {
   background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 14px; margin-bottom: 12px;

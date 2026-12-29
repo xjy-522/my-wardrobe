@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { callFn, errorMessage } from '../services/api'
 import { getTempFileURL, saveImageToAlbum } from '../services/storage'
 import type { Look } from '../services/vton'
+import BackHeader from '../components/BackHeader.vue'
 
 const router = useRouter()
 const loading = ref(true)
@@ -52,7 +53,7 @@ async function onSaveImage() {
 
 <template>
   <div>
-    <div class="topbar"><button @click="router.push('/today')">‹</button><span class="tt">今日 3 套搭配</span><span></span></div>
+    <BackHeader title="今日 3 套搭配" fallback="/today" />
     <div class="tabs">
       <button v-for="(l, i) in looks" :key="l.key" :class="{ on: tab === i }" @click="tab = i">
         {{ l.key }} · {{ l.strategy }} {{ l.score }} 分
