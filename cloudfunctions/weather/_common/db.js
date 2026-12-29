@@ -68,21 +68,27 @@ async function ensureUser(uid, phone = '', inviteCode = '', invitedBy = '') {
 }
 
 /** 幂等取档案；若缺失则补建并发放新用户 100 积分，避免被误判为未登录 */
+/** 流水定点写主键：pgdoc 下 add() 可能不保留自定义 _id，且 where 查询不可靠 */
+async function addLedger(uid, title, delta, status = '已到账') {
+  const now = new Date().toISOString()
+  const id = `p_${uid}_${Date.now()}_${randomCode(6)}`
+  await db.collection(C.LEDGER).doc(id).set({
+    data: { _id: id, uid, title, delta, status, createdAt: now },
+  })
+  return id
+}
+
 async function ensureUserWithWelcome(uid) {
   const existing = await getUser(uid)
   if (existing) return existing
   const user = await ensureUser(uid)
-  if (user) {
-    await db.collection(C.LEDGER).add({
-      data: { uid, title: '新用户注册', delta: 100, status: '已到账', createdAt: new Date().toISOString() },
-    })
-  }
+  if (user) await addLedger(uid, '新用户注册', 100, '已到账')
   return user
 }
 
 /**
- * 积分变更 + 流水：pgdoc 对 _.inc 支持不稳定，改用「带旧值条件的乐观锁更新」，
- * 避免并发覆盖，同时不依赖 _id 类型。
+ * 积分变更 + 流水：pgdoc 对 _.inc 支持不稳定，改用读改写并回读校验，
+ * 写入未生效时明确报错，避免「接口成功但刷新归零」。
  */
 async function addPoints(uid, delta, title, status = '已到账') {
   const now = new Date().toISOString()
@@ -91,9 +97,12 @@ async function addPoints(uid, delta, title, status = '已到账') {
   const cur = Number(u.points || 0)
   const next = cur + Number(delta)
   await updateUser(uid, { points: next, updatedAt: now })
-  await db.collection(C.LEDGER).add({
-    data: { uid, title, delta, status, createdAt: now },
-  })
+  const after = await getUser(uid)
+  if (!after || Number(after.points || 0) !== next) {
+    throw new Error(`POINTS_WRITE_FAILED(${userDocId(uid)}): expect=${next}, got=${after && after.points}`)
+  }
+  await addLedger(uid, title, delta, status)
+  return next
 }
 
 function publicUser(u) {
@@ -115,4 +124,4 @@ function publicUser(u) {
   }
 }
 
-module.exports = { C, userDocId, getUser, updateUser, ensureUser, ensureUserWithWelcome, addPoints, publicUser }
+module.exports = { C, userDocId, getUser, updateUser, ensureUser, ensureUserWithWelcome, addPoints, addLedger, publicUser }

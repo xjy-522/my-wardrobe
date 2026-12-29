@@ -86,22 +86,23 @@ async function requireUid() {
   return String(uid)
 }
 
+/** 逐层解包 pgdoc 的 [{ _id, data: { ...业务字段 } }]（数组 + data 双层包装） */
+function unwrapDoc(doc) {
+  for (let i = 0; i < 3; i++) {
+    if (Array.isArray(doc)) doc = doc[0] || null
+    else if (doc && doc.data && typeof doc.data === 'object') {
+      doc = { ...doc.data, _id: doc._id || doc.data._id }
+    } else break
+    if (!doc) return null
+  }
+  return doc
+}
+
 /** pgdoc 下 .doc(id).get() 查不到会抛 Document not found；统一转为 null */
 async function getDocOrNull(collectionName, id) {
   try {
     const r = await db.collection(collectionName).doc(String(id)).get()
-    let doc = (r && r.data) || null
-    if (!doc) return null
-    // pgdoc 在部分集合下会返回 [{ _id, data: { ...业务字段 } }]（数组 + data 双层包装），
-    // 逐层解包，始终向上层返回平铺的业务文档
-    for (let i = 0; i < 3; i++) {
-      if (Array.isArray(doc)) doc = doc[0] || null
-      else if (doc && doc.data && typeof doc.data === 'object') {
-        doc = { ...doc.data, _id: doc._id || doc.data._id }
-      } else break
-      if (!doc) return null
-    }
-    return doc
+    return unwrapDoc((r && r.data) || null)
   } catch (e) {
     const msg = String((e && e.message) || '')
     const code = String((e && e.code) || '')
@@ -111,7 +112,7 @@ async function getDocOrNull(collectionName, id) {
 }
 
 // 部署版本号：在控制台「响应」里可直接核对云端是否跑到最新代码
-const BUILD = '20261228-17'
+const BUILD = '20261228-18'
 
 function ok(data) { return { ok: true, data: data === undefined ? null : data, build: BUILD } }
 function fail(code, message) { return { ok: false, code, message, build: BUILD } }
@@ -148,4 +149,4 @@ function randomCode(len = 8) {
   return out
 }
 
-module.exports = { cloud, app, db, _, BizError, requireUid, getDocOrNull, ok, fail, wrap, todayBeijing, dateKey, maskPhone, randomCode, BUILD }
+module.exports = { cloud, app, db, _, BizError, requireUid, unwrapDoc, getDocOrNull, ok, fail, wrap, todayBeijing, dateKey, maskPhone, randomCode, BUILD }

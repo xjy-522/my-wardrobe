@@ -1,5 +1,5 @@
-const { wrap, requireUid, db, _, BizError, todayBeijing, dateKey, getDocOrNull } = require('./util')
-const { C, getUser, updateUser, ensureUserWithWelcome, addPoints } = require('./db')
+const { wrap, requireUid, db, _, BizError, todayBeijing, dateKey, unwrapDoc, getDocOrNull } = require('./util')
+const { C, userDocId, getUser, updateUser, ensureUserWithWelcome, addPoints, addLedger } = require('./db')
 
 /** 签到风控骨架：正式上线前接入设备指纹与 IP 统计表后启用冻结 */
 async function riskCheck(uid, context) {
@@ -30,7 +30,6 @@ const checkIn = wrap(async (event, context) => {
   }
   if (dup) {
     await db.collection(C.CHECKIN).doc(key).remove().catch(() => {})
-    await db.collection(C.CHECKIN).where({ uid, date: today }).remove().catch(() => {})
   }
 
   const risk = await riskCheck(uid, context)
@@ -39,17 +38,23 @@ const checkIn = wrap(async (event, context) => {
   const streak = user.lastCheckDate === yesterdayBeijing() ? (user.streak || 0) + 1 : 1
   const cycle = Math.floor(streak / 7)
   const bonus = streak % 7 === 0 ? Math.min(10 + 5 * (cycle - 1), 30) : 0
-
-  await addPoints(uid, 2, '每日签到', '已到账')
-  if (bonus > 0) await addPoints(uid, bonus, `连续签到 ${streak} 天奖励`, '已到账')
+  const total = 2 + bonus
+  const now = new Date().toISOString()
+  const nextPoints = Number(user.points || 0) + total
+  // 积分与签到状态一次性写入，避免多次 update 在 pgdoc 下互相覆盖
   await updateUser(uid, {
-    streak, lastCheckDate: today, todayChecked: true, updatedAt: new Date().toISOString(),
-  })
-  await db.collection(C.CHECKIN).doc(key).set({
-    data: { _id: key, uid, date: today, base: 2, bonus, streak, createdAt: new Date().toISOString() },
+    points: nextPoints, streak, lastCheckDate: today, todayChecked: true, updatedAt: now,
   })
   const after = await getUser(uid)
-  return { streak, base: 2, bonus, total: 2 + bonus, points: after && after.points }
+  if (!after || Number(after.points || 0) !== nextPoints || after.lastCheckDate !== today) {
+    throw new Error(`CHECKIN_WRITE_FAILED(${userDocId(uid)}): expect=${nextPoints}, got=${after && after.points}, date=${after && after.lastCheckDate}`)
+  }
+  await addLedger(uid, '每日签到', 2, '已到账')
+  if (bonus > 0) await addLedger(uid, `连续签到 ${streak} 天奖励`, bonus, '已到账')
+  await db.collection(C.CHECKIN).doc(key).set({
+    data: { _id: key, uid, date: today, base: 2, bonus, streak, createdAt: now },
+  })
+  return { streak, base: 2, bonus, total, points: nextPoints }
 })
 
 const redeem = wrap(async (event) => {
@@ -73,16 +78,28 @@ const redeem = wrap(async (event) => {
   return { extraCredits: user && user.extraCredits, hdCredits: user && user.hdCredits, points: user && user.points }
 })
 
+/** pgdoc 下 where 条件查询不可靠，改为全量读取后在云函数内按归属主键过滤 */
 const ledger = wrap(async () => {
   const uid = await requireUid()
-  const r = await db.collection(C.LEDGER).where({ uid }).orderBy('createdAt', 'desc').limit(100).get()
-  return { ledger: r.data || [] }
+  const prefix = `p_${uid}_`
+  const r = await db.collection(C.LEDGER).limit(300).get()
+  const rows = Array.isArray(r && r.data) ? r.data : []
+  const list = rows.map(unwrapDoc).filter(Boolean)
+    .filter((d) => String(d._id || '').startsWith(prefix) || String(d.uid) === String(uid))
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(0, 100)
+  return { ledger: list, _diag: { scanned: rows.length, matched: list.length } }
 })
 
 const inviteRecords = wrap(async () => {
   const uid = await requireUid()
-  const r = await db.collection(C.INVITES).where({ uid }).orderBy('createdAt', 'desc').limit(100).get()
-  return { records: r.data || [] }
+  const r = await db.collection(C.INVITES).limit(300).get()
+  const rows = Array.isArray(r && r.data) ? r.data : []
+  const list = rows.map(unwrapDoc).filter(Boolean)
+    .filter((d) => String(d.uid) === String(uid) || String(d._id || '').startsWith(`i_${uid}_`))
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(0, 100)
+  return { records: list }
 })
 
 function handle(action, event, context) {

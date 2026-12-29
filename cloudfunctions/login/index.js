@@ -1,5 +1,5 @@
 const { wrap, requireUid, app, db, _, todayBeijing, maskPhone } = require('./_common/util')
-const { C, getUser, updateUser, ensureUser, addPoints, publicUser } = require('./_common/db')
+const { C, getUser, updateUser, ensureUser, addPoints, addLedger, publicUser } = require('./_common/db')
 const pointsActions = require('./_common/points')
 
 const POINTS_ACTIONS = ['checkIn', 'redeem', 'ledger', 'inviteRecords']
@@ -30,9 +30,7 @@ const initUser = wrap(async (event) => {
       }
     }
     user = await ensureUser(uid, phone, '', invitedBy)
-    await db.collection(C.LEDGER).add({
-      data: { uid, title: '新用户注册', delta: 100, status: '已到账', createdAt: now },
-    })
+    await addLedger(uid, '新用户注册', 100, '已到账')
   }
 
   // 每日免费额度按北京时间自然日重置
