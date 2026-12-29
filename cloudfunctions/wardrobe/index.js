@@ -35,7 +35,16 @@ async function assertOwn(uid, id) {
   const belongsToId = String(id || '').startsWith(`w_${uid}_`)
   const ownerOk = doc && (String(doc.uid) === String(uid) || doc.ownerKey === userDocId(uid))
   if (!doc || (!belongsToId && !ownerOk)) {
-    throw new BizError('FORBIDDEN', '没有权限操作该单品')
+    throw new BizError('FORBIDDEN', '没有权限操作该单品：' + JSON.stringify({
+      reqUid: String(uid),
+      reqId: String(id || ''),
+      prefix: `w_${uid}_`,
+      belongsToId,
+      ownerOk: Boolean(ownerOk),
+      docFound: Boolean(doc),
+      docUid: doc && doc.uid,
+      docOwnerKey: doc && doc.ownerKey,
+    }))
   }
   return doc
 }
