@@ -189,6 +189,7 @@ async function onConfirmUpload() {
 async function savePreviewCategory(cat: string) {
   const it = previewItem.value
   if (!it) return
+  if (!it._id) { err.value = '单品编号缺失，正在刷新列表后重试'; await load(); return }
   previewBusy.value = true
   try {
     await callFn('wardrobe', { action: 'update', itemId: it._id, category: cat })
@@ -201,6 +202,7 @@ async function savePreviewCategory(cat: string) {
 async function deletePreviewItem() {
   const it = previewItem.value
   if (!it || previewBusy.value) return
+  if (!it._id) { err.value = '单品编号缺失，正在刷新列表后重试'; await load(); return }
   previewBusy.value = true
   try {
     await callFn('wardrobe', { action: 'delete', itemId: it._id })

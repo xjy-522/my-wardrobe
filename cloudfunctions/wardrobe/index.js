@@ -19,9 +19,10 @@ function itemId(uid, n) {
 async function scanItems(uid) {
   const docs = []
   for (let n = 0; n < MAX_ITEMS; n++) {
-    const d = await getDocOrNull(C.WARDROBE, itemId(uid, n)).catch(() => null)
+    const id = itemId(uid, n)
+    const d = await getDocOrNull(C.WARDROBE, id).catch(() => null)
     if (!d) break
-    if (d.category !== '已删除') docs.push(d)
+    if (d.category !== '已删除') docs.push({ ...d, _id: id })
   }
   return docs
 }
@@ -46,7 +47,8 @@ async function assertOwn(uid, id) {
       docOwnerKey: doc && doc.ownerKey,
     }))
   }
-  return doc
+  // 控制台新建的 pgdoc 集合点查结果可能不含 _id 字段，始终以点查使用的主键为准补齐
+  return { ...doc, _id: String(targetId || doc._id || '') }
 }
 
 /** 衣橱单品 CRUD：无索引文档，连续主键点查 */
