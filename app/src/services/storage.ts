@@ -67,10 +67,12 @@ export function clearImageCache(fileID?: string): void {
   blobUrlCache.delete(fileID)
 }
 
-async function downloadBlobUrl(fileID: string): Promise<string> {
-  const cached = blobUrlCache.get(fileID)
-  if (cached) return cached
-  // 带登录态直接下载对象，绕开签名 URL 的 RLS / 域名 / 过期限制
+/** 带登录态直接下载对象转 blob URL，作为签名链接失效时的兜底 */
+export async function getBlobImageUrl(fileID: string, useCache = true): Promise<string> {
+  if (useCache) {
+    const cached = blobUrlCache.get(fileID)
+    if (cached) return cached
+  }
   const { data, error } = await cloudApp.storage.from(BUCKET).download(fileID)
   if (error || !data) throw new Error(String((error as any)?.message || error || '未返回文件'))
   const blob = data instanceof Blob ? data : new Blob([data as any])
@@ -89,21 +91,21 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 
 export async function getTempFileURL(fileID: string): Promise<string> {
   if (!fileID) throw new Error('缺少图片标识')
+  // 优先用签名链接（单次 POST，耗时最短），失效时回落到带登录态的下载流
   try {
-    return await withTimeout(downloadBlobUrl(fileID), 8000, '图片下载')
-  } catch (downloadErr) {
-    // 兜底：部分环境仅放行签名下载链接
+    const { data, error } = await withTimeout(
+      cloudApp.storage.from(BUCKET).createSignedUrl(fileID, 3600),
+      6000,
+      '签名链接',
+    )
+    const signed = String((data as any)?.fullSignedURL || (data as any)?.signedURL || (typeof data === 'string' ? data : ''))
+    if (!error && /^https?:\/\//i.test(signed)) return signed
+    throw new Error(String((error as any)?.message || error || '未返回签名链接'))
+  } catch (signErr) {
     try {
-      const { data, error } = await withTimeout(
-        cloudApp.storage.from(BUCKET).createSignedUrl(fileID, 3600),
-        8000,
-        '签名链接',
-      )
-      const signed = String((data as any)?.fullSignedURL || (data as any)?.signedURL || (typeof data === 'string' ? data : ''))
-      if (!error && signed && /^https?:\/\//i.test(signed)) return signed
-      throw new Error(String((error as any)?.message || error || '未返回签名链接'))
-    } catch (signErr) {
-      throw new Error(`图片加载失败（下载：${errText(downloadErr)}；签名：${errText(signErr)}）`)
+      return await withTimeout(getBlobImageUrl(fileID), 8000, '图片下载')
+    } catch (downloadErr) {
+      throw new Error(`图片加载失败（签名：${errText(signErr)}；下载：${errText(downloadErr)}）`)
     }
   }
 }

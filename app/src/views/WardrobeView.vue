@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { callFn, errorMessage } from '../services/api'
-import { clearImageCache, getTempFileURL, pickImages, uploadImage } from '../services/storage'
+import { clearImageCache, getBlobImageUrl, getTempFileURL, pickImages, uploadImage } from '../services/storage'
 import { classifyImage, ITEM_CATEGORIES } from '../services/classify'
 import { useSessionStore } from '../stores/session'
 import type { WardrobeItem } from '../types'
@@ -22,6 +22,7 @@ const active = ref('全部')
 const items = ref<WardrobeItem[]>([])
 const urlMap = ref<Record<string, string>>({})
 const urlErr = ref<Record<string, string>>({})
+const fallbackTried = new Set<string>()
 const busy = ref(false)
 const err = ref('')
 
@@ -47,7 +48,10 @@ function isNew(it: WardrobeItem): boolean {
 }
 
 async function hydrateUrls(force = false) {
-  if (force) clearImageCache()
+  if (force) {
+    clearImageCache()
+    fallbackTried.clear()
+  }
   const pending = items.value.filter((it) => it.fileID && (force || (!urlMap.value[it.fileID] && !urlErr.value[it.fileID])))
   for (let i = 0; i < pending.length; i += 6) {
     await Promise.all(pending.slice(i, i + 6).map(async (it) => {
@@ -66,12 +70,25 @@ async function hydrateUrls(force = false) {
   }
 }
 
-function onImgError(fileID: string) {
+async function onImgError(fileID: string) {
   if (!fileID) return
-  clearImageCache(fileID)
   const next = { ...urlMap.value }
   delete next[fileID]
   urlMap.value = next
+  if (!fallbackTried.has(fileID)) {
+    fallbackTried.add(fileID)
+    try {
+      const url = await getBlobImageUrl(fileID, false)
+      urlMap.value = { ...urlMap.value, [fileID]: url }
+      const errs = { ...urlErr.value }
+      delete errs[fileID]
+      urlErr.value = errs
+      return
+    } catch (e) {
+      urlErr.value = { ...urlErr.value, [fileID]: String((e as any)?.message || e || '加载失败') }
+      return
+    }
+  }
   urlErr.value = { ...urlErr.value, [fileID]: '图片资源不可访问，点「重试图片」重新获取' }
 }
 
