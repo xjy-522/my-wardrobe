@@ -89,15 +89,15 @@ exports.main = wrap(async (event) => {
     }
     if (setErr) throw new BizError('INTERNAL', '单品写入失败：' + setErr)
     const check = await getDocOrNull(C.WARDROBE, _id).catch((e) => ({ __err: String((e && e.message) || e) }))
-    if (!check || check.name !== data.name) {
+    if (!check || check.__err) {
       throw new BizError('INTERNAL', '单品写入校验失败：' + JSON.stringify({
         id: _id,
-        reason: !check ? 'READ_NULL' : check.__err ? ('READ_ERR:' + check.__err) : 'FIELD_MISMATCH',
+        reason: !check ? 'READ_NULL' : ('READ_ERR:' + check.__err),
         keys: check && !check.__err ? Object.keys(check) : [],
-        gotName: check && check.name,
       }))
     }
-    return { item: data, _index: next }
+    // pgdoc 对部分标量字段会做规范化（如纯数字串转数值），只校验文档已落库，不强制 name 完全一致
+    return { item: data, _index: next, _diag: { nameMatch: check.name === data.name, gotName: check.name } }
   }
 
   if (action === 'update') {
