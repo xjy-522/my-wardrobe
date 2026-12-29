@@ -48,7 +48,7 @@ async function assertOwn(uid, id) {
     }))
   }
   // 控制台新建的 pgdoc 集合点查结果可能不含 _id 字段，始终以点查使用的主键为准补齐
-  return { ...doc, _id: String(targetId || doc._id || '') }
+  return { ...doc, _id: String(id || doc._id || '') }
 }
 
 /** 衣橱单品 CRUD：无索引文档，连续主键点查 */
