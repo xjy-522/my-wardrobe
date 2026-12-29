@@ -109,8 +109,11 @@ exports.main = wrap(async (event) => {
     return { item: data, _index: next, _diag: { nameMatch: check.name === data.name, gotName: check.name } }
   }
 
+  // 注意：CloudBase V2 运行时会占用 event.id，客户端业务主键统一用 itemId 传递
+  const targetId = String(event.itemId || event.id || event._id || '')
+
   if (action === 'update') {
-    const doc = await assertOwn(uid, event.id)
+    const doc = await assertOwn(uid, targetId)
     const patch = {}
     for (const k of EDITABLE) if (event[k] !== undefined) {
       if (k === 'category' && !VALID_CATEGORIES.includes(event[k])) patch[k] = doc.category || '待分类'
@@ -123,7 +126,7 @@ exports.main = wrap(async (event) => {
   }
 
   if (action === 'delete') {
-    const doc = await assertOwn(uid, event.id)
+    const doc = await assertOwn(uid, targetId)
     await db.collection(C.WARDROBE).doc(doc._id).update({
       data: { category: '已删除', name: '', fileID: '', updatedAt: now },
     })

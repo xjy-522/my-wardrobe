@@ -175,7 +175,7 @@ async function savePreviewCategory(cat: string) {
   if (!it) return
   previewBusy.value = true
   try {
-    await callFn('wardrobe', { action: 'update', id: it._id, category: cat })
+    await callFn('wardrobe', { action: 'update', itemId: it._id, category: cat })
     await load()
     previewItem.value = items.value.find((x) => x._id === it._id) || { ...it, category: cat }
   } catch (e) { err.value = errorMessage(e) } finally { previewBusy.value = false }
@@ -186,7 +186,7 @@ async function deletePreviewItem() {
   if (!it || previewBusy.value) return
   previewBusy.value = true
   try {
-    await callFn('wardrobe', { action: 'delete', id: it._id })
+    await callFn('wardrobe', { action: 'delete', itemId: it._id })
     previewItem.value = null
     await load()
   } catch (e) { err.value = errorMessage(e) } finally { previewBusy.value = false }
