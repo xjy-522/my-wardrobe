@@ -111,6 +111,9 @@ exports.main = wrap(async (event) => {
 
   // 注意：CloudBase V2 运行时会占用 event.id，客户端业务主键统一用 itemId 传递
   const targetId = String(event.itemId || event.id || event._id || '')
+  if ((action === 'update' || action === 'delete') && !targetId) {
+    throw new BizError('INVALID_PARAM', '缺少单品编号：' + JSON.stringify({ eventKeys: Object.keys(event) }))
+  }
 
   if (action === 'update') {
     const doc = await assertOwn(uid, targetId)

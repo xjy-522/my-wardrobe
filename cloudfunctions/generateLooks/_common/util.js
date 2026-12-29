@@ -90,7 +90,13 @@ async function requireUid() {
 async function getDocOrNull(collectionName, id) {
   try {
     const r = await db.collection(collectionName).doc(String(id)).get()
-    return (r && r.data) || null
+    const doc = (r && r.data) || null
+    if (!doc) return null
+    // 控制台新建的 pgdoc 集合返回 { _id, data: { ...业务字段 } }，统一展平为业务文档
+    if (doc.data && typeof doc.data === 'object' && !Array.isArray(doc.data)) {
+      return { ...doc.data, _id: doc._id || doc.data._id }
+    }
+    return doc
   } catch (e) {
     const msg = String((e && e.message) || '')
     const code = String((e && e.code) || '')
@@ -100,7 +106,7 @@ async function getDocOrNull(collectionName, id) {
 }
 
 // 部署版本号：在控制台「响应」里可直接核对云端是否跑到最新代码
-const BUILD = '20261228-13'
+const BUILD = '20261228-14'
 
 function ok(data) { return { ok: true, data: data === undefined ? null : data, build: BUILD } }
 function fail(code, message) { return { ok: false, code, message, build: BUILD } }
