@@ -211,6 +211,15 @@ button { cursor: pointer; }
 }
 /* 单品详情：视口居中卡片 */
 .mw-modal.center { align-items: center; padding: 20px; }
+.mw-modal.center .mw-sheet.confirm-card {
+  width: min(100%, 380px); padding: 22px 20px 20px;
+  background: var(--apricot); border-color: #e7cfb5;
+  border-radius: 20px; box-shadow: 0 18px 48px rgba(38, 34, 30, .18);
+}
+.confirm-title { display: block; font-size: 16px; line-height: 1.4; margin-bottom: 10px; }
+.confirm-desc { font-size: 13px; line-height: 1.75; margin-bottom: 20px; }
+.confirm-actions { justify-content: flex-end; gap: 10px; }
+.confirm-actions .btn { padding: 8px 18px; font-size: 13px; }
 .mw-modal.center .mw-sheet.item-card {
   width: min(100%, 380px); max-height: 88vh;
   border-radius: 22px; padding: 18px;

@@ -37,13 +37,15 @@ async function doLogout() {
     <div class="card soft tiny">图片与数据长期有效，除非主动删除；积分长期有效不过期，注销时清零。</div>
     <button class="btn sec block" @click="confirmOpen = true">注销账号（删除全部个人数据）</button>
 
-    <div v-if="confirmOpen" class="card apricot" style="position: fixed; left: 16px; right: 16px; top: 28%; z-index: 50; max-width: 448px; margin: 0 auto">
-      <b>确认注销账号？</b>
-      <div class="sub" style="margin: 8px 0">将彻底删除全部人像、穿搭案例、衣橱单品、搭配与历史合成图（含云存储与第三方侧）；积分余额 {{ session.points }} 与流水同步清零，未结算邀请奖励失效。此操作不可恢复。</div>
-      <div v-if="err" class="error">{{ err }}</div>
-      <div class="row">
-        <button class="btn sec mini" @click="confirmOpen = false">取消</button>
-        <button class="btn mini" :disabled="busy" @click="doLogout">确认注销</button>
+    <div v-if="confirmOpen" class="mw-modal center" @click.self="confirmOpen = false">
+      <div class="mw-sheet confirm-card">
+        <b class="confirm-title">确认注销账号？</b>
+        <div class="sub confirm-desc">将彻底删除全部人像、穿搭案例、衣橱单品、搭配与历史合成图（含云存储与第三方侧）；积分余额 {{ session.points }} 与流水同步清零，未结算邀请奖励失效。此操作不可恢复。</div>
+        <div v-if="err" class="error">{{ err }}</div>
+        <div class="row confirm-actions">
+          <button class="btn sec" @click="confirmOpen = false">取消</button>
+          <button class="btn" :disabled="busy" @click="doLogout">确认注销</button>
+        </div>
       </div>
     </div>
   </div>
