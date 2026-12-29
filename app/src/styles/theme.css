@@ -28,7 +28,7 @@ body {
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 
-.page { max-width: 480px; margin: 0 auto; padding: 16px 16px calc(98px + var(--safe-bottom)); }
+.page { width: 100%; max-width: 430px; margin: 0 auto; padding: 16px 14px calc(98px + var(--safe-bottom)); }
 .topbar {
   display: flex; align-items: center; gap: 10px;
   padding: calc(10px + var(--safe-top)) 16px 10px;
@@ -138,6 +138,15 @@ button { cursor: pointer; }
 .tabbar button.on { color: #fdfcf9; font-weight: 600; transform: translateY(-1px); }
 .tabbar button.on svg { filter: drop-shadow(0 0 6px rgba(214, 230, 255, .6)); }
 .tabbar button:active { transform: scale(.94); }
+@media (max-width: 360px) {
+  .page { padding-left: 12px; padding-right: 12px; }
+  .wardrobe-grid { gap: 10px 6px; }
+  .wardrobe-photo { border-radius: 12px; }
+  .wardrobe-badge { top: 6px; left: 6px; padding: 2px 6px; font-size: 9px; }
+  .wardrobe-new { top: 6px; right: 6px; padding: 2px 5px; font-size: 8px; }
+  .wardrobe-name { font-size: 12px; }
+  .wardrobe-sub { font-size: 10px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .spotlight, .tabbar button, .tabbar button svg { transition: none; }
 }
@@ -150,7 +159,7 @@ button { cursor: pointer; }
 .photo-frame img { max-width: 100%; max-height: 320px; border-radius: 10px; display: block; }
 
 /* 衣橱：三列圆角卡片网格 + 角标（浅色治愈系杂志风） */
-.wardrobe-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
+.wardrobe-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; }
 .wardrobe-card { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .wardrobe-card:active .wardrobe-photo { transform: scale(.97); }
 .wardrobe-photo {
