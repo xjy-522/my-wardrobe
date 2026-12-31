@@ -19,12 +19,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 从 Gitee 拉取并同步 main
+      - name: 从 Gitee 拉取并同步 main（非强推，绕开分支保护）
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add gitee https://gitee.com/xiejingyi88/my-wardrobe.git || true
           git fetch gitee main
+          # 以 Gitee 的树为准生成一个普通提交，避免 --force 被 main 分支保护拒绝
           git checkout -B main
-          git reset --hard gitee/main
-          git push origin main --force
+          git read-tree --reset -u gitee/main
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "sync: mirror from Gitee $(git rev-parse --short gitee/main)"
+          fi
+          git push origin main
