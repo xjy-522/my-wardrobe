@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { callFn, errorMessage } from '../services/api'
 import { saveImageToAlbum } from '../services/storage'
+import { toast } from '../composables/useToast'
 import { useSessionStore } from '../stores/session'
 import BackHeader from '../components/BackHeader.vue'
 
@@ -19,8 +20,8 @@ onMounted(async () => {
 const inviteUrl = () => `${window.location.origin}${window.location.pathname}#/auth?invite_code=${session.inviteCode}`
 
 async function copyCode() {
-  try { await navigator.clipboard.writeText(session.inviteCode); err.value = '已复制邀请码，发给好友即可' }
-  catch { err.value = `邀请码：${session.inviteCode}` }
+  try { await navigator.clipboard.writeText(session.inviteCode); toast('已复制邀请码，发给好友即可') }
+  catch { toast(`邀请码：${session.inviteCode}`) }
 }
 
 /** 生成浅色邀请海报并保存到相册；不调用系统分享面板 */
@@ -36,7 +37,7 @@ async function savePoster() {
   ctx.font = '600 32px monospace'; ctx.fillText(session.inviteCode, 360, 560)
   const url = c.toDataURL('image/jpeg', 0.9)
   await saveImageToAlbum(url, 'my-wardrobe-invite.jpg')
-  err.value = '邀请海报已保存到相册，由你自行发送'
+  toast('邀请海报已保存到相册，由你自行发送')
 }
 </script>
 

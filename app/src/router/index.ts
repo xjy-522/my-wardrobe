@@ -16,6 +16,7 @@ const router = createRouter({
     { path: '/today/looks', name: 'looks', component: () => import('../views/LooksView.vue') },
     { path: '/wardrobe', name: 'wardrobe', component: () => import('../views/WardrobeView.vue') },
     { path: '/preference', name: 'preference', component: () => import('../views/PreferenceView.vue') },
+    { path: '/preference/cases', name: 'preference-cases', component: () => import('../views/CaseLibraryView.vue') },
     { path: '/points', name: 'points', component: () => import('../views/PointsView.vue') },
     { path: '/points/ledger', name: 'points-ledger', component: () => import('../views/PointsLedgerView.vue') },
     { path: '/points/rules', name: 'points-rules', component: () => import('../views/PointsRulesView.vue') },

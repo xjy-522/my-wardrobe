@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import ToastTip from './components/ToastTip.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -23,6 +24,7 @@ const activeIndex = computed(() => {
   <div :class="{ 'detail-shell': !showTabbar && !['/launch', '/auth'].includes(route.path) }">
     <router-view />
   </div>
+  <ToastTip />
   <nav v-if="showTabbar" class="tabbar" :style="{ '--active': activeIndex, '--tab-count': nav.length }">
     <div class="tabbar-inner">
       <div class="spotlight" aria-hidden="true">

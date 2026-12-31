@@ -1,7 +1,7 @@
 /**
  * 穿搭案例「本地图像特征统计」画像分析（零外部依赖）
  * 逐张提取主色 / 饱和度 / 明度 / 前景形态，并结合文件名关键词，
- * 汇总为 6 维度偏好画像；结果随上传案例真实变化，供云端持久化。
+ * 汇总为 6 维度偏好画像；结果随上传案例与偏好排序真实变化。
  * 后续接入视觉大模型时，只需替换本文件入口，云函数接口保持不变。
  */
 
@@ -73,7 +73,7 @@ function loadImage(file: File): Promise<HTMLImageElement> {
   })
 }
 
-async function extractFeature(file: File): Promise<CaseFeature | null> {
+export async function extractCaseFeature(file: File): Promise<CaseFeature | null> {
   try {
     const img = await loadImage(file)
     const size = 64
@@ -150,46 +150,52 @@ function topKeys(map: Record<string, number>, top = 3): string[] {
   return Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, top).map(([k]) => k)
 }
 
-export async function analyzeCasesLocal(files: File[]): Promise<{ preference: PreferenceProfile; features: CaseFeature[] }> {
-  const features: CaseFeature[] = []
-  for (const f of files) {
-    const ft = await extractFeature(f)
-    if (ft) features.push(ft)
-  }
+/** 按案例序列（可带权重，序号 1 权重最高）汇总 6 维画像 */
+export function summarizeFeatures(items: Array<{ feature: CaseFeature; weight?: number }>): PreferenceProfile {
   const style: Record<string, number> = {}
   const occasion: Record<string, number> = {}
   const material: Record<string, number> = {}
   const silhouette: Record<string, number> = {}
   const color: Record<string, number> = {}
   const hue: Record<string, number> = {}
+  let totalW = 0
+  let sW = 0
+  let lW = 0
+  const weighted = items.filter((x) => x && x.feature)
+  const hasOrderWeight = weighted.some((x) => (x.weight || 1) !== 1)
 
-  for (const ft of features) {
-    bump(color, [ft.color], 1)
-    bump(hue, [ft.hueName], 1)
+  for (const item of weighted) {
+    const ft = item.feature
+    const w = Math.max(0.1, Number(item.weight) || 1)
+    totalW += w
+    sW += ft.saturation * w
+    lW += ft.lightness * w
+    bump(color, [ft.color], w)
+    bump(hue, [ft.hueName], w)
     // 色彩心理映射：低饱和偏简约温柔，高饱和偏个性休闲，深色偏轻熟通勤
-    if (ft.saturation < 0.28) bump(style, ['简约', '温柔'], 1.2)
-    else if (ft.saturation > 0.52) bump(style, ['休闲', '复古'], 1.1)
-    else bump(style, ['简约', '轻熟'], 0.8)
-    if (ft.lightness > 0.65) bump(style, ['温柔'], 1)
-    if (ft.lightness < 0.35) bump(style, ['轻熟'], 1.2)
+    if (ft.saturation < 0.28) bump(style, ['简约', '温柔'], 1.2 * w)
+    else if (ft.saturation > 0.52) bump(style, ['休闲', '复古'], 1.1 * w)
+    else bump(style, ['简约', '轻熟'], 0.8 * w)
+    if (ft.lightness > 0.65) bump(style, ['温柔'], w)
+    if (ft.lightness < 0.35) bump(style, ['轻熟'], 1.2 * w)
     // 前景宽高比与密度映射廓形
-    if (ft.aspect < 0.72) bump(silhouette, ['修长直筒'], 1)
-    else if (ft.aspect > 1.32) bump(silhouette, ['宽松廓形'], 1)
-    else bump(silhouette, ['合身直筒'], 1)
-    if (ft.density < 0.3) bump(silhouette, ['柔和针织'], 0.8)
-    else bump(silhouette, ['利落线条'], 0.6)
+    if (ft.aspect < 0.72) bump(silhouette, ['修长直筒'], w)
+    else if (ft.aspect > 1.32) bump(silhouette, ['宽松廓形'], w)
+    else bump(silhouette, ['合身直筒'], w)
+    if (ft.density < 0.3) bump(silhouette, ['柔和针织'], 0.8 * w)
+    else bump(silhouette, ['利落线条'], 0.6 * w)
 
     let name = ''
     try { name = decodeURIComponent(ft.name || '') } catch { name = ft.name || '' }
     for (const hint of HINTS) {
       if (hint.re.test(name)) {
-        bump(style, hint.styles || [], 1.4)
-        bump(occasion, hint.occasions || [], 1.4)
-        bump(material, hint.materials || [], 1.4)
+        bump(style, hint.styles || [], 1.4 * w)
+        bump(occasion, hint.occasions || [], 1.4 * w)
+        bump(material, hint.materials || [], 1.4 * w)
       }
     }
   }
-  if (!features.length) {
+  if (!weighted.length) {
     bump(style, ['简约'], 1)
     bump(occasion, ['通勤'], 1)
     bump(silhouette, ['合身直筒'], 1)
@@ -200,8 +206,8 @@ export async function analyzeCasesLocal(files: File[]): Promise<{ preference: Pr
   if (!Object.keys(occasion).length) bump(occasion, ['通勤', '休闲'], 1)
   if (!Object.keys(material).length) bump(material, ['棉', '针织'], 1)
 
-  const avgS = features.length ? features.reduce((a, f) => a + f.saturation, 0) / features.length : 0.3
-  const avgL = features.length ? features.reduce((a, f) => a + f.lightness, 0) / features.length : 0.6
+  const avgS = totalW ? sW / totalW : 0.3
+  const avgL = totalW ? lW / totalW : 0.6
   const dominantHue = topKeys(hue, 1)[0] || '大地色系'
   const tone = dominantHue === '大地色系' || dominantHue === '浅灰米'
     ? '低饱和大地色'
@@ -210,27 +216,43 @@ export async function analyzeCasesLocal(files: File[]): Promise<{ preference: Pr
   const styleWeights = normWeights(style, 4)
   const occasionWeights = normWeights(occasion, 3)
   const blacklist = avgS < 0.35
-    ? ['荧光色', '高饱和亮片']
+    ? ['荧光色', '高饱和亮色']
     : avgL < 0.4 ? ['大面积浅荧光', '紧身亮片'] : ['全身高饱和撞色', '紧身亮片']
   const topStyle = topKeys(styleWeights, 1)[0] || '简约'
   const topSilhouette = topKeys(silhouette, 1)[0] || '合身直筒'
   const topOccasion = topKeys(occasionWeights, 1)[0] || '通勤'
-  const summary = features.length
-    ? `基于 ${features.length} 张案例图像统计：主色偏${colors[0]}，饱和度${avgS < 0.28 ? '偏低' : avgS > 0.52 ? '偏高' : '适中'}，廓形以${topSilhouette}为主，整体偏${topStyle}风格，${topOccasion}场景权重最高。`
+  const summary = weighted.length
+    ? `基于 ${weighted.length} 张案例${hasOrderWeight ? '（按偏好序号加权）' : ''}图像统计：主色偏${colors[0]}，饱和度${avgS < 0.28 ? '偏低' : avgS > 0.52 ? '偏高' : '适中'}，廓形以${topSilhouette}为主，整体偏${topStyle}风格，${topOccasion}场景权重最高。`
     : '暂未识别到有效案例图像，已使用默认建议，请补充 3~10 张穿搭案例。'
 
   return {
-    features,
-    preference: {
-      style: styleWeights,
-      color: colors,
-      silhouette: topKeys(silhouette, 3),
-      material: topKeys(material, 3),
-      occasion: occasionWeights,
-      blacklist,
-      summary,
-    },
+    style: styleWeights,
+    color: colors,
+    silhouette: topKeys(silhouette, 3),
+    material: topKeys(material, 3),
+    occasion: occasionWeights,
+    blacklist,
+    summary,
   }
+}
+
+/** 给一批新上传图片生成画像；weights 可用于按偏好序号加权 */
+export async function analyzeCasesLocal(files: File[], weights?: number[]): Promise<{ preference: PreferenceProfile; features: CaseFeature[] }> {
+  const items: Array<{ feature: CaseFeature; weight?: number }> = []
+  const features: CaseFeature[] = []
+  for (let i = 0; i < files.length; i++) {
+    const ft = await extractCaseFeature(files[i])
+    if (ft) {
+      features.push(ft)
+      items.push({ feature: ft, weight: weights ? weights[i] : 1 })
+    }
+  }
+  return { features, preference: summarizeFeatures(items) }
+}
+
+/** 序号 1 起越靠前权重越高：1.5 / 1.35 / 1.2 / 1.05 … */
+export function orderWeight(index: number): number {
+  return Math.max(0.8, 1.5 - index * 0.15)
 }
 
 export const DEFAULT_PREFERENCE: PreferenceProfile = {

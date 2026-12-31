@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { callFn, errorMessage } from '../services/api'
+import { toast } from '../composables/useToast'
 import { useSessionStore } from '../stores/session'
 import BackHeader from '../components/BackHeader.vue'
 
@@ -20,7 +21,7 @@ async function redeem(kind: 'pack' | 'hd', cost: number) {
   try {
     await callFn('login', { action: 'redeem', kind })
     await session.refresh()
-    err.value = '兑换成功，权益已到账（长期有效，用完为止）'
+    toast('兑换成功，权益已到账（长期有效，用完为止）')
   } catch (e) { err.value = errorMessage(e) } finally { busy.value = false }
 }
 </script>

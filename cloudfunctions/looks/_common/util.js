@@ -112,7 +112,7 @@ async function getDocOrNull(collectionName, id) {
 }
 
 // 部署版本号：在控制台「响应」里可直接核对云端是否跑到最新代码
-const BUILD = '20261228-20'
+const BUILD = '20261228-21'
 
 function ok(data) { return { ok: true, data: data === undefined ? null : data, build: BUILD } }
 function fail(code, message) { return { ok: false, code, message, build: BUILD } }
